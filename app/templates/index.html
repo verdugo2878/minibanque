@@ -1,0 +1,138 @@
+{% extends "base.html" %}
+{% from "_macros.html" import ligne_operation, ligne_compte with context %}
+{% block titre %}Accueil{% endblock %}
+
+{% block bandeau %}
+<p class="bandeau-sur">{{ aujourdhui | capitalize }}</p>
+<h1 id="titre-page">Bonjour, {{ profil.prenom }}</h1>
+<p class="bandeau-sous">{{ profil.guichet }}</p>
+{% endblock %}
+
+{% block bandeau_droite %}
+<div class="bandeau-chiffre">
+  <span>Avoirs totaux de {{ comptes | length }} compte{{ 's' if comptes | length > 1 }}</span>
+  <strong>{{ total | argent }}</strong>
+</div>
+{% endblock %}
+
+{% block contenu %}
+{% set cible = carte.id if carte else None %}
+<nav class="raccourcis" aria-label="Opérations rapides">
+  {% for op, nom, chemin in [('depot', 'Déposer', 'M12 5v14M6 13l6 6 6-6'), ('retrait', 'Retirer', 'M12 19V5M6 11l6-6 6 6'), ('virement', 'Faire un virement', 'M4 8h14l-4-4M20 16H6l4 4')] %}
+  <a href="{{ url_for('detail_compte', compte_id=cible, op=op, _anchor='operation') if cible else url_for('nouveau_compte') }}">
+    <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="{{ chemin }}"/></svg>
+    {{ nom }}
+  </a>
+  {% endfor %}
+  <a href="{{ url_for('nouveau_compte') }}">
+    <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+    Ouvrir un compte
+  </a>
+</nav>
+
+<div class="grille">
+  <section id="comptes" class="bloc large" aria-labelledby="t-comptes">
+    <div class="bloc-tete">
+      <h2 id="t-comptes">Vos comptes</h2>
+      <div class="filtres" role="group" aria-label="Trier les comptes">
+        <a href="{{ url_for('vue_ensemble', tri='recent', svc=svc, _anchor='comptes') }}" {% if tri != 'solde' %}aria-current="true"{% endif %}>Récents</a>
+        <a href="{{ url_for('vue_ensemble', tri='solde', svc=svc, _anchor='comptes') }}" {% if tri == 'solde' %}aria-current="true"{% endif %}>Plus gros soldes</a>
+      </div>
+    </div>
+    {% if comptes %}
+      <div class="colonnes" aria-hidden="true"><span>Compte</span><span>Solde disponible</span></div>
+      <ul class="releve">
+        {% for c in comptes[:6] %}{{ ligne_compte(c) }}{% endfor %}
+      </ul>
+      <div class="total">
+        <span>Total</span>
+        <strong>{{ total | argent }}</strong>
+      </div>
+      {% if comptes | length > 6 %}<a class="lien" href="{{ url_for('liste_comptes', tri=tri) }}">Voir les {{ comptes | length }} comptes</a>{% endif %}
+    {% else %}
+      <div class="vide">
+        <p>Aucun compte pour l'instant. Ouvrez-en un pour commencer à enregistrer des opérations.</p>
+        <a class="btn btn-primaire" href="{{ url_for('nouveau_compte') }}">Ouvrir un compte</a>
+      </div>
+    {% endif %}
+  </section>
+
+  <section class="bloc etroit" aria-labelledby="t-ops">
+    <div class="bloc-tete">
+      <h2 id="t-ops">Dernières opérations</h2>
+      <a class="lien" href="{{ url_for('liste_operations') }}">Tout voir</a>
+    </div>
+    {% if operations %}
+      <ul class="releve">
+        {% for o in operations %}{{ ligne_operation(o, avec_titulaire=true) }}{% endfor %}
+      </ul>
+    {% else %}
+      <p class="vide">Aucune opération pour l'instant.</p>
+    {% endif %}
+  </section>
+
+  <section class="bloc large" aria-labelledby="t-act">
+    <div class="bloc-tete">
+      <h2 id="t-act">Activité des 7 derniers jours</h2>
+      <div class="legende" aria-hidden="true">
+        <span><i class="cle credits"></i>Crédits</span>
+        <span><i class="cle debits"></i>Débits</span>
+      </div>
+    </div>
+    <dl class="chiffres">
+      <div><dt>Dépôts</dt><dd>{{ totaux.depots | argent }}</dd></div>
+      <div><dt>Retraits</dt><dd>{{ totaux.retraits | argent }}</dd></div>
+      <div><dt>Virements ({{ totaux.nb_virements }})</dt><dd>{{ totaux.virements | argent }}</dd></div>
+    </dl>
+    <div class="graphe" aria-hidden="true">
+      <div class="axe"><span>{{ echelle | compact }}</span><span>{{ (echelle / 2) | compact }}</span><span>0</span></div>
+      <div class="barres">
+        {% for j in jours %}
+        <div class="jour {{ 'pic' if j.pic }}">
+          <div class="jour-cadre">
+            <div class="barre credits" style="height: {{ j.h_credits }}%;"></div>
+            <div class="barre debits" style="height: {{ j.h_debits }}%;"></div>
+          </div>
+          <span>{{ j.label }}</span>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    <table class="sr-only">
+      <caption>Crédits et débits par jour, 7 derniers jours</caption>
+      <thead><tr><th scope="col">Jour</th><th scope="col">Crédits</th><th scope="col">Débits</th></tr></thead>
+      <tbody>{% for j in jours %}<tr><th scope="row">{{ j.label }}</th><td>{{ j.credits | argent }}</td><td>{{ j.debits | argent }}</td></tr>{% endfor %}</tbody>
+    </table>
+  </section>
+
+  <div class="etroit pile">
+    <section class="bloc" aria-labelledby="t-rep">
+      <div class="bloc-tete"><h2 id="t-rep">Répartition des avoirs</h2></div>
+      {% if segments %}
+      <div class="repartition" aria-hidden="true">
+        {% for s in segments %}<span style="width: {{ s.pct }}%; background: {{ s.couleur }};"></span>{% endfor %}
+      </div>
+      <ul class="repartition-liste">
+        {% for s in segments %}<li><i style="background: {{ s.couleur }};" aria-hidden="true"></i><span>{{ s.nom }}</span><strong>{{ s.pct }} %</strong></li>{% endfor %}
+      </ul>
+      {% else %}
+      <p class="vide">Rien à répartir : aucun compte n'a de solde.</p>
+      {% endif %}
+    </section>
+
+    <section id="sante" class="bloc" aria-labelledby="t-svc">
+      <div class="bloc-tete"><h2 id="t-svc">État du service</h2></div>
+      <div class="filtres plein" role="group" aria-label="Composant">
+        {% for cle, nom in [('web', 'Frontend'), ('mysql', 'MySQL'), ('version', 'Version')] %}
+        <a href="{{ url_for('vue_ensemble', tri=tri, svc=cle, _anchor='sante') }}" {% if svc == cle %}aria-current="true"{% endif %}>{{ nom }}</a>
+        {% endfor %}
+      </div>
+      <p class="etat {{ 'ko' if service.valeur == 'Hors ligne' }}"><span class="point" aria-hidden="true"></span>{{ service.valeur }}</p>
+      <dl class="details">
+        <div><dt>État</dt><dd>{{ service.etat }}</dd></div>
+        <div><dt>{{ service.gauche }}</dt><dd>{{ service.droite }}</dd></div>
+      </dl>
+    </section>
+  </div>
+</div>
+{% endblock %}

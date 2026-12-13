@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% from "_macros.html" import ligne_operation, erreur_champ, attrs_champ with context %}
+{% block titre %}{{ compte.titulaire }}{% endblock %}
+
+{% block bandeau %}
+<p class="bandeau-sur"><a href="{{ url_for('liste_comptes') }}">Comptes</a></p>
+<h1 id="titre-page">{{ compte.titulaire }}</h1>
+<p class="bandeau-sous">Compte {{ compte.numero }}, ouvert le {{ compte.date_creation | date_courte }}</p>
+{% endblock %}
+
+{% block bandeau_droite %}
+<div class="bandeau-chiffre">
+  <span>Solde disponible</span>
+  <strong>{{ compte.solde | argent }}</strong>
+</div>
+{% endblock %}
+
+{% block contenu %}
+<div class="grille">
+  <section id="operation" class="bloc etroit" aria-labelledby="t-op">
+    <div class="bloc-tete"><h2 id="t-op">Nouvelle opération</h2></div>
+    <div class="filtres plein" role="group" aria-label="Type d'opération">
+      {% for cle, nom in [('depot', 'Dépôt'), ('retrait', 'Retrait'), ('virement', 'Virement')] %}
+      <a href="{{ url_for('detail_compte', compte_id=compte.id, op=cle, _anchor='operation') }}" {% if op == cle %}aria-current="true"{% endif %}>{{ nom }}</a>
+      {% endfor %}
+    </div>
+
+    <form class="formulaire" method="post" action="{{ url_for('operation', compte_id=compte.id) }}" novalidate>
+      <input type="hidden" name="op" value="{{ op }}">
+
+      {% if op == 'virement' %}
+        {% if autres %}
+        <div class="champ">
+          <label for="destination">Vers le compte</label>
+          <select id="destination" name="destination" required{{ attrs_champ('destination') }}>
+            {% for c in autres %}
+            <option value="{{ c.id }}">{{ c.titulaire }} ({{ c.numero }})</option>
+            {% endfor %}
+          </select>
+          {{ erreur_champ('destination') }}
+        </div>
+        {% else %}
+        <p class="vide">Un virement demande au moins un autre compte. <a href="{{ url_for('nouveau_compte') }}">Ouvrir un compte</a></p>
+        {% endif %}
+      {% endif %}
+
+      <div class="champ">
+        <label for="montant">Montant</label>
+        <span class="champ-montant">
+          <input id="montant" type="text" name="montant" inputmode="decimal" placeholder="0,00" required autocomplete="off"{{ attrs_champ('montant', aide=True) }}>
+          <span aria-hidden="true">$</span>
+        </span>
+        {{ erreur_champ('montant') }}
+        <span class="aide" id="aide-montant">
+          {% if op == 'depot' %}Montant supérieur à 0.
+          {% elif op == 'retrait' %}Au plus {{ compte.solde | argent }}, le solde disponible.
+          {% else %}Le débit et le crédit sont faits ensemble, ou pas du tout.{% endif %}
+        </span>
+      </div>
+
+      <button type="submit" class="btn btn-primaire btn-plein" {% if op == 'virement' and not autres %}disabled{% endif %}>
+        {% if op == 'depot' %}Déposer{% elif op == 'retrait' %}Retirer{% else %}Faire le virement{% endif %}
+      </button>
+    </form>
+  </section>
+
+  <section class="bloc large" aria-labelledby="t-hist">
+    <div class="bloc-tete">
+      <h2 id="t-hist">Historique</h2>
+      <span class="note">{{ historique | length }} opération{{ 's' if historique | length > 1 }}</span>
+    </div>
+    {% if historique %}
+      <div class="colonnes avec-solde" aria-hidden="true"><span>Date</span><span>Description</span><span>Montant</span><span>Solde</span></div>
+      <ul class="releve">
+        {% for o in historique %}{{ ligne_operation(o, avec_solde=true) }}{% endfor %}
+      </ul>
+    {% else %}
+      <p class="vide">Aucune opération sur ce compte. Commencez par un dépôt.</p>
+    {% endif %}
+  </section>
+</div>
+
+<section class="fermeture" aria-labelledby="t-fermer">
+  <div>
+    <h2 id="t-fermer">Supprimer ce compte</h2>
+    <p>Le compte et tout son historique seront effacés définitivement.</p>
+  </div>
+  <a class="btn btn-danger-contour" href="{{ url_for('detail_compte', compte_id=compte.id, op=op, supprimer=1) }}">Supprimer le compte</a>
+</section>
+
+{% if confirmer_suppression %}
+<div class="voile">
+  <div class="dialogue" role="alertdialog" aria-modal="true" aria-labelledby="t-dlg" aria-describedby="d-dlg">
+    <h2 id="t-dlg">Supprimer le compte {{ compte.numero }} ?</h2>
+    <p id="d-dlg">Le compte de {{ compte.titulaire }}, avec un solde de {{ compte.solde | argent }}, et ses {{ historique | length }} opérations seront effacés. Cette action est irréversible.</p>
+    <form class="dialogue-actions" method="post" action="{{ url_for('supprimer', compte_id=compte.id) }}">
+      <a class="btn btn-discret" href="{{ url_for('detail_compte', compte_id=compte.id, op=op) }}" autofocus>Annuler</a>
+      <button type="submit" class="btn btn-danger">Supprimer le compte</button>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

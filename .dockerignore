@@ -1,0 +1,18 @@
+# Rien de tout ça ne doit entrer dans l'image.
+.env
+.env.*
+!.env.example
+.git
+.gitignore
+**/__pycache__
+**/*.pyc
+**/.venv
+**/venv
+k8s/
+scripts/
+docs/
+db/
+docker-compose.yml
+Dockerfile
+.dockerignore
+*.md

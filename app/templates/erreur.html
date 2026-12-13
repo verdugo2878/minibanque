@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block titre %}{{ titre }}{% endblock %}
+
+{% block bandeau %}
+<h1 id="titre-page">{{ titre }}</h1>
+{% endblock %}
+
+{% block contenu %}
+<section class="bloc page-erreur">
+  <p>{{ message }}</p>
+  <a class="btn btn-primaire" href="{{ url_for('vue_ensemble') }}">Retour à l'accueil</a>
+</section>
+{% endblock %}

@@ -1,0 +1,46 @@
+{# Ligne de relevé : une opération. #}
+{% macro ligne_operation(o, avec_titulaire=false, avec_solde=false) %}
+  <li class="releve-ligne {{ 'avec-solde' if avec_solde }}">
+    <span class="releve-date"><span>{{ o.date_op | jour_mois }}</span><span>{{ o.date_op | heure }}</span></span>
+    <span class="releve-desc">
+      {% if avec_titulaire %}
+        <a href="{{ url_for('detail_compte', compte_id=o.compte_id) }}">{{ o.titulaire }}</a>
+        <span>{{ o.type_nom }}{% if o.libelle and o.type.startswith('VIREMENT') %} {{ (o.libelle[:1] | lower) ~ o.libelle[1:] }}{% endif %}</span>
+      {% else %}
+        <strong>{{ o.libelle or o.type_nom }}</strong>
+        <span>{{ o.type_nom }}</span>
+      {% endif %}
+    </span>
+    <span class="releve-montant {{ 'credit' if o.credit else 'debit' }}">
+      <span class="sr-only">{{ 'Crédit' if o.credit else 'Débit' }} de </span>{{ o.montant_signe }}
+    </span>
+    {% if avec_solde %}<span class="releve-solde"><span class="sr-only">Solde après l'opération : </span>{{ o.solde_apres | argent }}</span>{% endif %}
+  </li>
+{% endmacro %}
+
+{# Ligne de relevé : un compte. #}
+{% macro ligne_compte(c) %}
+  <li class="compte-ligne">
+    <a href="{{ url_for('detail_compte', compte_id=c.id) }}">
+      <span class="compte-nom">
+        <strong>{{ c.titulaire }}</strong>
+        <span>{{ c.numero }}</span>
+      </span>
+      <span class="compte-solde">{{ c.solde | argent }}</span>
+      <svg class="chevron" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg>
+    </a>
+  </li>
+{% endmacro %}
+
+{# Message d'erreur sous un champ, relié par aria-describedby. #}
+{% macro erreur_champ(nom) %}
+  {% set msg = erreur_de(nom) %}
+  {% if msg %}<span class="erreur-champ" id="erreur-{{ nom }}">
+    <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg>{{ msg }}</span>{% endif %}
+{% endmacro %}
+
+{# Attributs d'accessibilité d'un champ en erreur. #}
+{% macro attrs_champ(nom, aide=None) -%}
+  {%- set msg = erreur_de(nom) -%}
+  {%- if msg %} aria-invalid="true" aria-describedby="erreur-{{ nom }}{{ ' aide-' ~ nom if aide }}"{% elif aide %} aria-describedby="aide-{{ nom }}"{% endif -%}
+{%- endmacro %}
