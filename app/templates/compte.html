@@ -26,6 +26,7 @@
     </div>
 
     <form class="formulaire" method="post" action="{{ url_for('operation', compte_id=compte.id) }}" novalidate>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="op" value="{{ op }}">
 
       {% if op == 'virement' %}
@@ -94,6 +95,7 @@
     <h2 id="t-dlg">Supprimer le compte {{ compte.numero }} ?</h2>
     <p id="d-dlg">Le compte de {{ compte.titulaire }}, avec un solde de {{ compte.solde | argent }}, et ses {{ historique | length }} opérations seront effacés. Cette action est irréversible.</p>
     <form class="dialogue-actions" method="post" action="{{ url_for('supprimer', compte_id=compte.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <a class="btn btn-discret" href="{{ url_for('detail_compte', compte_id=compte.id, op=op) }}" autofocus>Annuler</a>
       <button type="submit" class="btn btn-danger">Supprimer le compte</button>
     </form>

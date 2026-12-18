@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#C8102E">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+  <meta name="robots" content="noindex">
+  <title>{% block titre %}Connexion{% endblock %} | MiniBanque</title>
+  <link rel="preload" href="{{ url_for('static', filename='fonts/ibm-plex-sans-latin-400-normal.woff2') }}" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="{{ url_for('static', filename='fonts/ibm-plex-sans-latin-600-normal.woff2') }}" as="font" type="font/woff2" crossorigin>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body class="corps-auth">
+<a class="evitement" href="#contenu">Aller au contenu</a>
+
+<header class="entete">
+  <div class="largeur entete-ligne">
+    <span class="marque">
+      <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true">
+        <rect width="34" height="34" rx="6" fill="#C8102E"/>
+        <path d="M8 13.5 17 8l9 5.5M10.5 14v9M15 14v9M19 14v9M23.5 14v9M8 25.5h18" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <span>MiniBanque</span>
+    </span>
+    <span class="entete-securise">
+      <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+      Espace agent sécurisé
+    </span>
+  </div>
+</header>
+
+<section class="bandeau" aria-labelledby="titre-page">
+  <div class="largeur bandeau-ligne">
+    <div class="bandeau-texte">
+      {% block bandeau %}{% endblock %}
+    </div>
+    {% block etapes %}{% endblock %}
+  </div>
+</section>
+
+<main id="contenu" class="largeur page page-auth" tabindex="-1">
+  <div class="auth">
+    {% with messages = get_flashed_messages(with_categories=true, category_filter=['succes', 'erreur']) %}
+      {% if messages %}
+      <div class="messages" id="messages" tabindex="-1">
+        {% for categorie, texte in messages %}
+        <div class="message {{ categorie }}" role="{{ 'alert' if categorie == 'erreur' else 'status' }}">
+          {% if categorie == 'erreur' %}
+          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg>
+          {% else %}
+          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/></svg>
+          {% endif %}
+          <span>{{ texte }}</span>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+    {% endwith %}
+    {# Erreurs Face ID : remplies par le script, annoncées aux lecteurs d'écran. #}
+    <div class="message erreur" id="erreur-cle" role="alert" hidden>
+      <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg>
+      <span></span>
+    </div>
+
+    {% block contenu %}{% endblock %}
+  </div>
+</main>
+
+<footer class="pied">
+  <div class="largeur pied-ligne">
+    <p>MiniBanque, projet 8CLD876 de l'UQAC. Application de démonstration : aucune vraie donnée bancaire.</p>
+    <p class="pod" title="Pod Kubernetes qui a servi cette page"><span class="point" aria-hidden="true"></span>Pod <strong>{{ pod }}</strong>, version {{ version }}</p>
+  </div>
+</footer>
+<script src="{{ url_for('static', filename='js/auth.js') }}" defer></script>
+</body>
+</html>

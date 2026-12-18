@@ -1,3 +1,23 @@
+# MiniBanque : connexion sécurisée (version 1.1)
+
+## Ce qui change
+
+- **Connexion obligatoire en deux étapes** sur toutes les pages, sauf `/health` et `/ready` (sondes Kubernetes inchangées).
+  - Étape 1 : identifiant + mot de passe, haché avec scrypt.
+  - Étape 2 : **Face ID, Touch ID, empreinte ou Windows Hello** (clé d'accès WebAuthn), ou **code à 6 chiffres** d'une application d'authentification (TOTP). Le code est activé à la première connexion par code QR.
+- **Nouvelles pages**, dessinées avec la skill UI/UX Pro Max dans le style existant (`docs/design-system/MASTER.md`) : connexion, vérification, activation, Sécurité (`/securite`, accessible depuis Mon profil). Bouton **Se déconnecter** dans l'en-tête.
+- **Protections** : blocage 15 min après 5 échecs, anti-rejeu des codes, déconnexion après 15 min d'inactivité, jeton anti-CSRF (Flask-WTF) sur tous les formulaires, en-têtes de sécurité (CSP, X-Frame-Options, no-store), secret TOTP chiffré en base, journal de sécurité.
+- **Nouveaux fichiers** : `app/auth.py`, `app/templates/auth/`, `app/static/js/auth.js`, `app/static/favicon.svg`.
+- **Base de données** : tables `utilisateurs`, `cles_acces`, `journal_securite` (dans `db/init.sql` ; l'application les crée aussi sur une base existante, sans perte de données).
+- **Dépendances ajoutées** : Flask-WTF, pyotp, qrcode, webauthn ; `cryptography` passe en 46.0.3 (exigée par webauthn).
+
+## À faire pour les parties 2 et 3
+
+- Ajouter `ADMIN_MOT_DE_PASSE` au **Secret** Kubernetes (et `ADMIN_IDENTIFIANT` au Secret ou à la ConfigMap), puis l'injecter dans le Deployment du frontend.
+- Garder la **même `SECRET_KEY`** pour tous les pods (déjà le cas si elle vient du Secret).
+- Pour la démo Face ID : `kubectl port-forward -n minibanque svc/minibanque-web 8000:8000`, puis http://localhost:8000 (voir le README).
+- Script de test de charge : il doit maintenant se connecter, ou viser `/health`.
+
 # MiniBanque : changements de la partie 1 (interface v3)
 
 ## Ce qui change

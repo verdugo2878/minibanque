@@ -11,6 +11,7 @@
 <div class="grille">
   <section class="bloc large" aria-label="Formulaire d'ouverture de compte">
     <form class="formulaire" method="post" action="{{ url_for('nouveau_compte') }}" novalidate>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="champ">
         <label for="titulaire">Nom du titulaire</label>
         <input id="titulaire" type="text" name="titulaire" value="{{ form.titulaire }}" maxlength="100" required autocomplete="name"{{ attrs_champ('titulaire', aide=True) }}>

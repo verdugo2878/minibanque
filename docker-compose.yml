@@ -36,6 +36,9 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:?Renseignez DB_PASSWORD dans .env}
       SECRET_KEY: ${SECRET_KEY:?Renseignez SECRET_KEY dans .env}
       APP_VERSION: ${APP_VERSION:-1.0}
+      ADMIN_IDENTIFIANT: ${ADMIN_IDENTIFIANT:-admin}
+      ADMIN_MOT_DE_PASSE: ${ADMIN_MOT_DE_PASSE:?Renseignez ADMIN_MOT_DE_PASSE dans .env}
+      COOKIE_SECURISE: ${COOKIE_SECURISE:-0}
     ports:
       - "8000:8000"
     depends_on:

@@ -1,4 +1,8 @@
 Flask==3.0.3
+Flask-WTF==1.2.2
 PyMySQL==1.1.1
-cryptography==43.0.1
+cryptography==46.0.3
 gunicorn==23.0.0
+pyotp==2.9.0
+qrcode==8.0
+webauthn==2.7.1

@@ -1,7 +1,10 @@
 """MiniBanque : frontend web (Flask), niveau 1 de l'application.
 
 Configuration uniquement par variables d'environnement :
-DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD, SECRET_KEY, APP_VERSION.
+DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD, SECRET_KEY, APP_VERSION,
+ADMIN_IDENTIFIANT, ADMIN_MOT_DE_PASSE (premier agent), COOKIE_SECURISE, WEBAUTHN_RP_ID, WEBAUTHN_ORIGIN.
+
+Toutes les pages exigent une connexion en deux étapes (voir auth.py), sauf /health et /ready.
 """
 import os
 import socket
@@ -10,13 +13,65 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 import pymysql
-from flask import Flask, abort, flash, get_flashed_messages, redirect, render_template, request, url_for
+from flask import (Flask, abort, flash, g, get_flashed_messages, jsonify, redirect, render_template, request,
+                   url_for)
+from flask_wtf.csrf import CSRFError, CSRFProtect
 
+import auth
 import db
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "dev-uniquement-a-changer")
+app.config.update(
+    SESSION_COOKIE_NAME="minibanque_session",
+    SESSION_COOKIE_HTTPONLY=True,                 # cookie illisible par JavaScript
+    SESSION_COOKIE_SAMESITE="Lax",                # pas envoyé par les formulaires d'autres sites
+    SESSION_COOKIE_SECURE=os.environ.get("COOKIE_SECURISE", "0") == "1",   # à 1 derrière HTTPS
+    PERMANENT_SESSION_LIFETIME=timedelta(hours=10),   # au plus une journée de travail
+    WTF_CSRF_TIME_LIMIT=None,                     # jeton valable tant que la session l'est
+)
 app.teardown_appcontext(db.close_db)
+csrf = CSRFProtect(app)                           # jeton anti-CSRF sur tous les formulaires POST
+app.register_blueprint(auth.bp)
+app.before_request(auth.garde)
+
+
+@app.after_request
+def entetes_securite(reponse):
+    """En-têtes de sécurité HTTP : pas d'iframe, pas de script externe, pas de cache des pages bancaires."""
+    reponse.headers.setdefault(
+        "Content-Security-Policy",
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+        "font-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+    )
+    reponse.headers.setdefault("X-Frame-Options", "DENY")
+    reponse.headers.setdefault("X-Content-Type-Options", "nosniff")
+    reponse.headers.setdefault("Referrer-Policy", "same-origin")
+    reponse.headers.setdefault("Permissions-Policy",
+                               "publickey-credentials-get=(self), publickey-credentials-create=(self), "
+                               "camera=(), microphone=(), geolocation=()")
+    if request.endpoint != "static":
+        reponse.headers["Cache-Control"] = "no-store"
+    return reponse
+
+
+@app.errorhandler(CSRFError)
+def jeton_invalide(_e):
+    message = "La page a expiré pour votre sécurité. Recommencez l'opération."
+    if request.is_json:
+        return jsonify(erreur=message), 400
+    flash(message, "erreur")
+    destination = request.referrer if auth._suite_sure(urlsplit_path(request.referrer)) else url_for("vue_ensemble")
+    return redirect(destination)
+
+
+def urlsplit_path(url):
+    """Chemin d'une URL du même site (pour revenir à la page précédente sans risque)."""
+    from urllib.parse import urlsplit
+    if not url:
+        return None
+    parties = urlsplit(url)
+    return parties.path if parties.netloc == request.host else None
 
 POD = socket.gethostname()
 VERSION = os.environ.get("APP_VERSION", "dev")
@@ -105,6 +160,7 @@ def contexte_global():
         "profil_nom": f"{profil['prenom']} {profil['nom']}".strip(),
         "couleurs_avatar": COULEURS_AVATAR,
         "erreur_de": erreur_de,
+        "utilisateur": g.get("utilisateur"),
     }
 
 

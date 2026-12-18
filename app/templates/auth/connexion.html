@@ -1,0 +1,53 @@
+{% extends "auth/base_auth.html" %}
+{% block titre %}Connexion{% endblock %}
+
+{% block bandeau %}
+<p class="bandeau-sur">Étape 1 sur 2</p>
+<h1 id="titre-page">Connexion</h1>
+<p class="bandeau-sous">Accès réservé aux agents MiniBanque.</p>
+{% endblock %}
+
+{% block contenu %}
+{% if aucun_agent %}
+<div class="message erreur" role="alert">
+  <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg>
+  <span>Aucun compte agent n'existe encore. Définissez <code>ADMIN_MOT_DE_PASSE</code> (fichier .env ou Secret Kubernetes) puis redémarrez, ou lancez <code>flask --app app creer-agent &lt;identifiant&gt;</code>.</span>
+</div>
+{% endif %}
+
+<section class="bloc" aria-labelledby="t-connexion">
+  <div class="bloc-tete"><h2 id="t-connexion">Identifiez-vous</h2></div>
+  <form class="formulaire" method="post" action="{{ url_for('auth.connexion') }}" data-envoi="Vérification…">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="champ">
+      <label for="identifiant">Identifiant</label>
+      <input id="identifiant" name="identifiant" type="text" value="{{ identifiant }}" maxlength="50"
+             autocomplete="username" autocapitalize="none" spellcheck="false" required
+             {% if not identifiant %}autofocus{% endif %}>
+    </div>
+    <div class="champ">
+      <label for="mot_de_passe">Mot de passe</label>
+      <div class="champ-mdp">
+        <input id="mot_de_passe" name="mot_de_passe" type="password" maxlength="128"
+               autocomplete="current-password" required {% if identifiant %}autofocus{% endif %}>
+        <button type="button" class="voir-mdp" aria-controls="mot_de_passe" aria-pressed="false">
+          <svg class="oeil" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+          <span>Afficher</span>
+        </button>
+      </div>
+    </div>
+    <button type="submit" class="btn btn-primaire btn-plein">Continuer</button>
+  </form>
+</section>
+
+<ul class="garanties" aria-label="Protection de votre accès">
+  <li>
+    <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>
+    <span>Une deuxième vérification suit : Face ID, empreinte ou code de votre application.</span>
+  </li>
+  <li>
+    <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+    <span>Après plusieurs erreurs, le compte est bloqué quelques minutes.</span>
+  </li>
+</ul>
+{% endblock %}
