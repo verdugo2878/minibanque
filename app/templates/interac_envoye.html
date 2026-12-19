@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icone, nav_virements with context %}
+{% block titre %}Virement Interac {{ v.reference }}{% endblock %}
+
+{% block bandeau %}
+<p class="bandeau-sur"><a href="{{ url_for('historique_interac') }}">Historique Interac</a> / {{ v.reference }}</p>
+<h1 id="titre-page">Virement à {{ v.destinataire_nom }}</h1>
+<p class="bandeau-sous">Envoyé le {{ v.date_envoi | date_longue }} à {{ v.date_envoi | heure }}</p>
+{% endblock %}
+
+{% block bandeau_droite %}
+<div class="bandeau-chiffre"><span>{{ statuts_interac[v.statut] }}</span><strong>{{ v.montant | argent }}</strong></div>
+{% endblock %}
+
+{% block contenu %}
+<div class="colonne-etroite">
+  <section class="bloc" aria-labelledby="t-detail">
+    <div class="bloc-tete"><h2 id="t-detail">Détails</h2><span class="statut statut-{{ v.statut | lower }}">{{ statuts_interac[v.statut] }}</span></div>
+    <dl class="details grands">
+      <div><dt>À</dt><dd>{{ v.destinataire_nom }} ({{ v.destinataire_courriel }})</dd></div>
+      <div><dt>De</dt><dd>{{ {'type': v.compte_type, 'numero': v.numero, 'surnom': v.surnom} | libelle }}</dd></div>
+      <div><dt>Montant</dt><dd>{{ v.montant | argent }}</dd></div>
+      {% if v.message %}<div><dt>Message</dt><dd>{{ v.message }}</dd></div>{% endif %}
+      {% if v.question %}<div><dt>Question de sécurité</dt><dd>{{ v.question }}</dd></div>{% else %}<div><dt>Dépôt</dt><dd>Automatique</dd></div>{% endif %}
+      {% if v.statut == 'EN_ATTENTE' %}<div><dt>Expire le</dt><dd>{{ v.date_expiration | date_longue }}</dd></div>
+      {% elif v.date_traitement %}<div><dt>{{ statuts_interac[v.statut] }} le</dt><dd>{{ v.date_traitement | date_longue }}</dd></div>{% endif %}
+      <div><dt>Référence</dt><dd>{{ v.reference }}</dd></div>
+    </dl>
+    {% if v.statut == 'EN_ATTENTE' %}
+    <p class="note encadre">Le destinataire n'a pas encore déposé l'argent. Vous pouvez annuler le virement : l'argent reviendra tout de suite dans votre compte.</p>
+    <a class="btn btn-danger-contour" href="{{ url_for('interac_envoye', vid=v.id, annuler=1) }}">Annuler le virement</a>
+    {% elif v.statut in ('ANNULE', 'REFUSE', 'EXPIRE') %}
+    <p class="note encadre">L'argent est revenu dans votre compte.</p>
+    {% endif %}
+  </section>
+  <a class="lien lien-icone" href="{{ url_for('historique_interac') }}">{{ icone('retour', 16) }}Retour à l'historique</a>
+</div>
+
+{% if annuler and v.statut == 'EN_ATTENTE' %}
+<div class="voile">
+  <div class="dialogue" role="alertdialog" aria-modal="true" aria-labelledby="t-dlg" aria-describedby="d-dlg">
+    <h2 id="t-dlg">Annuler le virement de {{ v.montant | argent }} ?</h2>
+    <p id="d-dlg">{{ v.destinataire_nom }} ne pourra plus le déposer. L'argent revient dans votre compte.</p>
+    <form class="dialogue-actions" method="post" action="{{ url_for('interac_envoye', vid=v.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <a class="btn btn-discret" href="{{ url_for('interac_envoye', vid=v.id) }}" autofocus>Garder le virement</a>
+      <button type="submit" class="btn btn-danger">Annuler le virement</button>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

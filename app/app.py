@@ -1,55 +1,70 @@
-"""MiniBanque : frontend web (Flask), niveau 1 de l'application.
+"""MiniBanque : banque en ligne (frontend Flask), niveau 1 de l'application à deux niveaux.
 
-Configuration uniquement par variables d'environnement :
+Configuration par variables d'environnement :
 DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD, SECRET_KEY, APP_VERSION,
-ADMIN_IDENTIFIANT, ADMIN_MOT_DE_PASSE (premier agent), COOKIE_SECURISE, WEBAUTHN_RP_ID, WEBAUTHN_ORIGIN.
+facultatives : DEMO_COURRIEL, DEMO_MOT_DE_PASSE, BONUS_BIENVENUE, COOKIE_SECURISE,
+SESSION_INACTIVITE_MINUTES, WEBAUTHN_RP_ID, WEBAUTHN_ORIGIN.
 
-Toutes les pages exigent une connexion en deux étapes (voir auth.py), sauf /health et /ready.
+Toutes les pages demandent une connexion, sauf l'inscription, la connexion, /health et /ready.
+Chaque opération d'argent suit trois étapes : saisie, vérification, confirmation (reçu).
 """
+import csv
+import io
 import os
+import re
+import secrets
 import socket
-import time
 from datetime import date, timedelta
 from decimal import Decimal
 
 import pymysql
-from flask import (Flask, abort, flash, g, get_flashed_messages, jsonify, redirect, render_template, request,
-                   url_for)
+from flask import (Flask, Response, abort, flash, g, get_flashed_messages, jsonify, redirect, render_template,
+                   request, session, url_for)
 from flask_wtf.csrf import CSRFError, CSRFProtect
 
 import auth
+import banque
 import db
+from db import ErreurMetier
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "dev-uniquement-a-changer")
 app.config.update(
     SESSION_COOKIE_NAME="minibanque_session",
-    SESSION_COOKIE_HTTPONLY=True,                 # cookie illisible par JavaScript
-    SESSION_COOKIE_SAMESITE="Lax",                # pas envoyé par les formulaires d'autres sites
-    SESSION_COOKIE_SECURE=os.environ.get("COOKIE_SECURISE", "0") == "1",   # à 1 derrière HTTPS
-    PERMANENT_SESSION_LIFETIME=timedelta(hours=10),   # au plus une journée de travail
-    WTF_CSRF_TIME_LIMIT=None,                     # jeton valable tant que la session l'est
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_SECURE=os.environ.get("COOKIE_SECURISE", "0") == "1",
+    PERMANENT_SESSION_LIFETIME=timedelta(hours=10),
+    WTF_CSRF_TIME_LIMIT=None,
+    MAX_CONTENT_LENGTH=25 * 1024 * 1024,          # deux photos de chèque
 )
 app.teardown_appcontext(db.close_db)
-csrf = CSRFProtect(app)                           # jeton anti-CSRF sur tous les formulaires POST
+csrf = CSRFProtect(app)
 app.register_blueprint(auth.bp)
 app.before_request(auth.garde)
 
+POD = socket.gethostname()
+VERSION = os.environ.get("APP_VERSION", "dev")
+MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"]
+MOIS_COURTS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."]
+JOURS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
+STATUTS_INTERAC = {"EN_ATTENTE": "En attente", "DEPOSE": "Déposé", "ANNULE": "Annulé", "REFUSE": "Refusé", "EXPIRE": "Expiré"}
+STATUTS_FACTURE = {"EFFECTUE": "Effectué", "PREVU": "Prévu", "ANNULE": "Annulé", "ECHOUE": "Échoué : fonds insuffisants"}
+
+
+# ---------- Sécurité HTTP ----------
 
 @app.after_request
 def entetes_securite(reponse):
-    """En-têtes de sécurité HTTP : pas d'iframe, pas de script externe, pas de cache des pages bancaires."""
     reponse.headers.setdefault(
         "Content-Security-Policy",
         "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
-        "font-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
-    )
+        "font-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
     reponse.headers.setdefault("X-Frame-Options", "DENY")
     reponse.headers.setdefault("X-Content-Type-Options", "nosniff")
     reponse.headers.setdefault("Referrer-Policy", "same-origin")
-    reponse.headers.setdefault("Permissions-Policy",
-                               "publickey-credentials-get=(self), publickey-credentials-create=(self), "
-                               "camera=(), microphone=(), geolocation=()")
+    reponse.headers.setdefault("Permissions-Policy", "publickey-credentials-get=(self), publickey-credentials-create=(self), "
+                                                     "camera=(self), microphone=(), geolocation=()")
     if request.endpoint != "static":
         reponse.headers["Cache-Control"] = "no-store"
     return reponse
@@ -61,48 +76,32 @@ def jeton_invalide(_e):
     if request.is_json:
         return jsonify(erreur=message), 400
     flash(message, "erreur")
-    destination = request.referrer if auth._suite_sure(urlsplit_path(request.referrer)) else url_for("vue_ensemble")
-    return redirect(destination)
+    return redirect(url_for("accueil"))
 
 
-def urlsplit_path(url):
-    """Chemin d'une URL du même site (pour revenir à la page précédente sans risque)."""
-    from urllib.parse import urlsplit
-    if not url:
-        return None
-    parties = urlsplit(url)
-    return parties.path if parties.netloc == request.host else None
-
-POD = socket.gethostname()
-VERSION = os.environ.get("APP_VERSION", "dev")
-JOURS = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"]
-MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet",
-        "août", "septembre", "octobre", "novembre", "décembre"]
-JOURS_LONGS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
-TYPES = {
-    "DEPOT": ("Dépôt", True),
-    "RETRAIT": ("Retrait", False),
-    "VIREMENT_EMIS": ("Virement émis", False),
-    "VIREMENT_RECU": ("Virement reçu", True),
-}
+@app.errorhandler(404)
+def introuvable(_e):
+    return render_template("erreur.html", page=None, titre="Page introuvable",
+                           message="Cette page ou ce compte n'existe pas."), 404
 
 
-# ---------- Filtres d'affichage ----------
-
-@app.template_filter("argent")
-def argent(valeur):
-    """Decimal('12480') -> '12 480,00 $' (format québécois)."""
-    texte = f"{Decimal(valeur or 0):,.2f}".replace(",", " ").replace(".", ",")
-    return f"{texte}\xa0$"
+@app.errorhandler(413)
+def trop_gros(_e):
+    flash("Les photos sont trop lourdes (25 Mo au total au maximum).", "erreur")
+    return redirect(url_for("cheques"))
 
 
-@app.template_filter("compact")
-def compact(valeur):
-    """Graduation d'axe : 1500 -> '1,5 k$', 250 -> '250 $'."""
-    v = float(valeur or 0)
-    if v >= 1000:
-        return f"{v / 1000:.1f}".rstrip("0").rstrip(".").replace(".", ",") + "\xa0k$"
-    return f"{v:.0f}\xa0$"
+@app.errorhandler(pymysql.MySQLError)
+def base_indisponible(_e):
+    return render_template("erreur.html", page=None, titre="Service momentanément indisponible",
+                           message="La base de données ne répond pas. Réessayez dans quelques secondes."), 503
+
+
+# ---------- Filtres et contexte ----------
+
+app.template_filter("argent")(banque.argent)
+app.template_filter("masque")(banque.masque)
+app.template_filter("libelle")(banque.libelle)
 
 
 @app.template_filter("date_courte")
@@ -110,17 +109,13 @@ def date_courte(d):
     return d.strftime("%d/%m/%Y") if d else ""
 
 
-@app.template_filter("date_heure")
-def date_heure(d):
-    return d.strftime("%d/%m · %H:%M") if d else ""
-
-
-MOIS_COURTS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."]
+@app.template_filter("date_longue")
+def date_longue(d):
+    return f"{d.day} {MOIS[d.month - 1]} {d.year}" if d else ""
 
 
 @app.template_filter("jour_mois")
 def jour_mois(d):
-    """datetime -> '13 déc.'"""
     return f"{d.day} {MOIS_COURTS[d.month - 1]}" if d else ""
 
 
@@ -129,75 +124,49 @@ def heure(d):
     return d.strftime("%H:%M") if d else ""
 
 
-def erreur_de(champ):
-    """Message d'erreur à afficher sous le champ `champ`, s'il est en cause (sinon None)."""
-    messages = get_flashed_messages(with_categories=True)
-    if champ in [m for c, m in messages if c == "champ"]:
-        return next((m for c, m in messages if c == "erreur"), None)
-    return None
+@app.template_filter("numero_carte")
+def numero_carte(n):
+    return " ".join(n[i:i + 4] for i in range(0, len(n or ""), 4))
 
 
 @app.template_filter("initiales")
-def initiales(nom):
-    parties = [p for p in (nom or "").split() if p]
-    return "".join(p[0] for p in parties[:2]).upper() or "?"
+def initiales(c):
+    return ((c.get("prenom") or "?")[:1] + (c.get("nom") or "")[:1]).upper()
+
+
+def erreur_de(champ):
+    messages = get_flashed_messages(with_categories=True)
+    if champ in [m for cat, m in messages if cat == "champ"]:
+        return next((m for cat, m in messages if cat == "erreur"), None)
+    return None
 
 
 @app.context_processor
 def contexte_global():
-    """Données affichées sur toutes les pages (barre latérale, en-tête)."""
     auj = date.today()
-    try:
-        profil = db.get_profil()
-    except pymysql.MySQLError:
-        # Base indisponible : la page d'erreur doit quand même s'afficher.
-        profil = dict(db.PROFIL_DEFAUT)
-    return {
-        "pod": POD,
-        "version": VERSION,
-        "aujourdhui": f"{JOURS_LONGS[auj.weekday()]} {auj.day} {MOIS[auj.month - 1]}",
-        "profil": profil,
-        "profil_nom": f"{profil['prenom']} {profil['nom']}".strip(),
-        "couleurs_avatar": COULEURS_AVATAR,
-        "erreur_de": erreur_de,
-        "utilisateur": g.get("utilisateur"),
-    }
-
-
-# Couleur d'avatar choisie dans le profil -> (fond, texte), contraste vérifié (AA).
-COULEURS_AVATAR = {
-    "rouge": ("#FDECEE", "#9E0B23"),
-    "bordeaux": ("#9E0B23", "#FFFFFF"),
-    "gris": ("#E5E7EB", "#1F2430"),
-    "vert": ("#E7F5EC", "#127A3E"),
-}
-
-
-@app.route("/profil", methods=["GET", "POST"])
-def profil_page():
-    if request.method == "POST":
+    c = g.get("client")
+    a_deposer = 0
+    if c:
         try:
-            db.modifier_profil(request.form)
-            flash("Profil mis à jour.", "succes")
-            return redirect(url_for("profil_page"))
-        except db.ErreurMetier as e:
-            signaler(e)
-            return render_template("profil.html", page="profil", form=request.form), 400
-    return render_template("profil.html", page="profil", form=None)
+            a_deposer = len(banque.interac_a_deposer(c))
+        except pymysql.MySQLError:
+            pass
+    return {"pod": POD, "version": VERSION, "client": c, "erreur_de": erreur_de, "produits": banque.PRODUITS,
+            "aujourdhui": f"{JOURS[auj.weekday()]} {auj.day} {MOIS[auj.month - 1]}", "nb_a_deposer": a_deposer,
+            "statuts_interac": STATUTS_INTERAC, "statuts_facture": STATUTS_FACTURE, "date_jour": auj.isoformat()}
 
 
-def signaler(erreur):
-    """Message d'erreur en haut de page + nom du champ fautif (pour l'erreur sous le champ)."""
-    flash(str(erreur), "erreur")
-    if getattr(erreur, "champ", None):
-        flash(erreur.champ, "champ")
+def signaler(e):
+    flash(str(e), "erreur")
+    if getattr(e, "champ", None):
+        flash(e.champ, "champ")
 
 
-def _operation(tx):
-    """Prépare une transaction pour l'affichage (libellé, sens, signe)."""
-    nom, credit = TYPES[tx["type"]]
-    return {**tx, "type_nom": nom, "credit": credit,
-            "montant_signe": ("+" if credit else "−") + argent(tx["montant"])}
+def _signe(m):
+    return ("−" if m["sens"] == "D" else "+") + banque.argent(m["montant"])
+
+
+app.jinja_env.globals["signe"] = _signe
 
 
 # ---------- Sondes Kubernetes ----------
@@ -213,179 +182,445 @@ def ready():
     return {"status": "ready" if ok else "db-unavailable"}, (200 if ok else 503)
 
 
-# ---------- Pages ----------
+# ---------- Opérations en trois étapes : saisie, vérification, reçu ----------
+
+def operation(nom, gabarit, preparer, executer, resume, contexte, fichiers=False):
+    """Saisie -> vérification (rien n'est encore fait) -> confirmation (opération et reçu)."""
+    if request.method == "POST":
+        etape = request.form.get("etape", "verifier")
+        attente = session.get("attente")
+        if etape in ("confirmer", "modifier"):
+            if not attente or attente.get("nom") != nom or attente.get("jeton") != request.form.get("jeton"):
+                flash("Cette opération a expiré. Recommencez-la.", "erreur")
+                return redirect(request.path)
+            if etape == "modifier":
+                return render_template(gabarit, form=attente["form"], **contexte())
+            try:
+                recu = executer(g.client, attente["form"])
+            except ErreurMetier as e:
+                signaler(e)
+                return render_template(gabarit, form=attente["form"], **contexte()), 400
+            session.pop("attente", None)
+            session["recu"] = recu
+            return redirect(url_for("recu"))
+        form = {k: v for k, v in request.form.items() if k not in ("csrf_token", "etape", "jeton")}
+        try:
+            p = preparer(g.client, form, request.files) if fichiers else preparer(g.client, form)
+        except ErreurMetier as e:
+            signaler(e)
+            return render_template(gabarit, form=form, **contexte()), 400
+        jeton = secrets.token_hex(8)
+        session["attente"] = {"nom": nom, "form": form, "jeton": jeton}
+        titre, lignes, note = resume(p)
+        return render_template("verifier.html", titre=titre, lignes=lignes, note=note, jeton=jeton,
+                               page=contexte().get("page"), retour=request.path)
+    form = {k: v for k, v in request.args.items()}
+    return render_template(gabarit, form=form, **contexte())
+
+
+@app.get("/recu")
+def recu():
+    r = session.pop("recu", None)
+    if not r:
+        return redirect(url_for("accueil"))
+    return render_template("recu.html", r=r, page=None)
+
+
+# ---------- Accueil et comptes ----------
 
 @app.get("/")
-def vue_ensemble():
-    tri = request.args.get("tri", "recent")
-    svc = request.args.get("svc", "web")
-    comptes = db.lister_comptes(tri)
-    total = sum((c["solde"] for c in comptes), Decimal("0"))
-
-    # Activité des 7 derniers jours (barres doubles crédits / débits).
-    brut = db.activite_7_jours()
-    auj = date.today()
-    jours = []
-    for i in range(6, -1, -1):
-        d = auj - timedelta(days=i)
-        ligne = brut.get(d, {})
-        jours.append({"label": "Auj." if i == 0 else JOURS[d.weekday()],
-                      "credits": ligne.get("credits") or Decimal("0"),
-                      "debits": ligne.get("debits") or Decimal("0")})
-    echelle = max([max(j["credits"], j["debits"]) for j in jours] + [Decimal("1")])
-    pic = max(range(7), key=lambda k: jours[k]["credits"] + jours[k]["debits"])
-    for k, j in enumerate(jours):
-        j["h_credits"] = int(j["credits"] / echelle * 100)
-        j["h_debits"] = int(j["debits"] / echelle * 100)
-        j["pic"] = k == pic and (j["credits"] + j["debits"]) > 0
-
-    t = db.totaux_semaine()
-    totaux = {
-        "depots": (t.get("DEPOT") or {}).get("total", 0),
-        "retraits": (t.get("RETRAIT") or {}).get("total", 0),
-        "virements": (t.get("VIREMENT_EMIS") or {}).get("total", 0),
-        "nb_virements": (t.get("VIREMENT_EMIS") or {}).get("nb", 0),
-    }
-
-    # Répartition des avoirs : 3 plus gros comptes + autres (jauge demi-cercle).
-    couleurs = ["#C8102E", "#0F172A", "#64748B", "#CBD5E1"]
-    segments, decalage = [], 0
-    if total > 0:
-        tries = sorted(comptes, key=lambda c: c["solde"], reverse=True)
-        parts = [(c["titulaire"], c["solde"]) for c in tries[:3]]
-        reste = sum((c["solde"] for c in tries[3:]), Decimal("0"))
-        if reste > 0:
-            parts.append(("Autres", reste))
-        for k, (nom, montant) in enumerate(parts):
-            pct = round(float(montant / total * 100))
-            segments.append({"nom": nom, "pct": pct, "couleur": couleurs[k], "decalage": -decalage})
-            decalage += pct
-
-    # Santé du service : vraies valeurs mesurées par ce pod.
-    debut = time.perf_counter()
-    db_ok = db.ping()
-    latence = round((time.perf_counter() - debut) * 1000)
-    services = {
-        "web": {"valeur": "En ligne", "etat": "Pod actif", "gauche": "Frontend Flask", "droite": POD},
-        "mysql": {"valeur": "En ligne" if db_ok else "Hors ligne",
-                  "etat": f"Réponse en {latence} ms" if db_ok else "Connexion impossible",
-                  "gauche": "MySQL 8.0", "droite": f"{len(comptes)} comptes"},
-        "version": {"valeur": VERSION, "etat": "Image déployée",
-                    "gauche": "Version de l'image", "droite": "Python 3.12 · Gunicorn"},
-    }
-
-    return render_template(
-        "index.html",
-        page="accueil", tri=tri, svc=svc if svc in services else "web",
-        comptes=comptes, carte=comptes[0] if comptes else None, total=total,
-        operations=[_operation(o) for o in db.operations_recentes(6)],
-        jours=jours, echelle=echelle, totaux=totaux, segments=segments,
-        service=services.get(svc, services["web"]),
-    )
-
-
-@app.get("/comptes")
-def liste_comptes():
-    q = request.args.get("q", "").strip()[:100]
-    tri = request.args.get("tri", "recent")
-    if tri not in ("recent", "solde", "nom"):
-        tri = "recent"
-    comptes = db.rechercher_comptes(q, tri)
-    return render_template("comptes.html", page="comptes", q=q, tri=tri, comptes=comptes,
-                           total=sum((c["solde"] for c in comptes), Decimal("0")))
-
-
-FILTRES_OPERATIONS = {
-    "tout": ("Tout", None),
-    "depots": ("Dépôts", ["DEPOT"]),
-    "retraits": ("Retraits", ["RETRAIT"]),
-    "virements": ("Virements", ["VIREMENT_EMIS", "VIREMENT_RECU"]),
-}
-
-
-@app.get("/operations")
-def liste_operations():
-    filtre = request.args.get("type", "tout")
-    if filtre not in FILTRES_OPERATIONS:
-        filtre = "tout"
-    ops = db.toutes_operations(FILTRES_OPERATIONS[filtre][1], limite=100)
-    return render_template("operations.html", page="operations", filtre=filtre,
-                           filtres=[(cle, nom) for cle, (nom, _) in FILTRES_OPERATIONS.items()],
-                           operations=[_operation(o) for o in ops])
-
-
-@app.route("/comptes/nouveau", methods=["GET", "POST"])
-def nouveau_compte():
-    form = {"titulaire": "", "solde": "0,00"}
-    if request.method == "POST":
-        form = {"titulaire": request.form.get("titulaire", ""), "solde": request.form.get("solde", "")}
-        try:
-            compte_id, numero = db.creer_compte(form["titulaire"], form["solde"])
-            flash(f"Compte {numero} créé pour {form['titulaire'].strip()}.", "succes")
-            return redirect(url_for("detail_compte", compte_id=compte_id))
-        except db.ErreurMetier as e:
-            signaler(e)
-    return render_template("nouveau.html", page="nouveau", form=form)
+def accueil():
+    c = g.client
+    banque.traiter_echeances(c["id"])
+    banque.expirer_interac()
+    s = banque.synthese(c["id"])
+    prevus = [p for p in banque.paiements(c["id"]) if p["statut"] == "PREVU"][:3]
+    return render_template("accueil.html", page="comptes", s=s, recents=banque.mouvements_recents(c["id"], 6),
+                           a_deposer=banque.interac_a_deposer(c), prevus=prevus, bienvenue=session.pop("bienvenue", False))
 
 
 @app.get("/comptes/<int:compte_id>")
 def detail_compte(compte_id):
-    compte = db.get_compte(compte_id)
-    if compte is None:
+    c = banque.compte(g.client["id"], compte_id)
+    if c is None:
         abort(404)
-    op = request.args.get("op", "depot")
-    if op not in ("depot", "retrait", "virement"):
-        op = "depot"
-    autres = [c for c in db.lister_comptes("recent") if c["id"] != compte_id]
-    return render_template(
-        "compte.html",
-        page="comptes", compte=compte, op=op, autres=autres,
-        historique=[_operation(t) for t in db.historique(compte_id)],
-        confirmer_suppression=request.args.get("supprimer") == "1",
-    )
-
-
-@app.post("/comptes/<int:compte_id>/operation")
-def operation(compte_id):
-    op = request.form.get("op", "depot")
-    montant = request.form.get("montant", "")
+    f = {k: request.args.get(k, "").strip() for k in ("q", "du", "au", "sens")}
     try:
-        if op == "depot":
-            m = db.deposer(compte_id, montant)
-            flash(f"Dépôt de {argent(m)} effectué.", "succes")
-        elif op == "retrait":
-            m = db.retirer(compte_id, montant)
-            flash(f"Retrait de {argent(m)} effectué.", "succes")
-        elif op == "virement":
-            m = db.virer(compte_id, request.form.get("destination", "0"), montant)
-            flash(f"Virement de {argent(m)} effectué.", "succes")
-        else:
-            abort(400)
-    except db.ErreurMetier as e:
+        du = date.fromisoformat(f["du"]) if f["du"] else None
+        au = date.fromisoformat(f["au"]) if f["au"] else None
+    except ValueError:
+        du = au = None
+    ops = banque.rechercher(g.client["id"], q=f["q"][:60], compte_id=c["id"], du=du, au=au, sens=f["sens"] or None, limite=300)
+    if request.args.get("format") == "csv":
+        return _csv(ops, f"releve-{c['numero']}.csv")
+    return render_template("compte.html", page="comptes", c=c, ops=ops, f=f, filtre=any(f.values()),
+                           carte=banque.infos_carte(c) if c["type"] == "CREDIT" else None,
+                           marchands=banque.MARCHANDS, fermer=request.args.get("fermer") == "1",
+                           autres=[a for a in banque.comptes(g.client["id"]) if a["id"] != c["id"]])
+
+
+def _csv(ops, nom):
+    sortie = io.StringIO()
+    w = csv.writer(sortie, delimiter=";")
+    w.writerow(["Date", "Compte", "Description", "Référence", "Débit", "Crédit", "Solde après"])
+    for m in ops:
+        montant = f"{m['montant']:.2f}".replace(".", ",")
+        w.writerow([m["date_op"].strftime("%Y-%m-%d %H:%M"), m["numero"], m["description"], m["reference"],
+                    montant if m["sens"] == "D" else "", montant if m["sens"] == "C" else "",
+                    f"{m['solde_apres']:.2f}".replace(".", ",")])
+    return Response("\ufeff" + sortie.getvalue(), mimetype="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="{nom}"'})
+
+
+@app.post("/comptes/<int:compte_id>/renommer")
+def renommer(compte_id):
+    try:
+        banque.renommer_compte(g.client, compte_id, request.form.get("surnom"))
+        flash("Surnom enregistré.", "succes")
+    except ErreurMetier as e:
         signaler(e)
-    return redirect(url_for("detail_compte", compte_id=compte_id, op=op))
+    return redirect(url_for("detail_compte", compte_id=compte_id))
 
 
-@app.post("/comptes/<int:compte_id>/supprimer")
-def supprimer(compte_id):
-    compte = db.get_compte(compte_id)
-    if compte and db.supprimer_compte(compte_id):
-        flash(f"Compte {compte['numero']} supprimé.", "succes")
-    return redirect(url_for("vue_ensemble"))
+@app.post("/comptes/<int:compte_id>/fermer")
+def fermer(compte_id):
+    try:
+        c = banque.fermer_compte(g.client, compte_id)
+        flash(f"{banque.libelle(c)} est fermé.", "succes")
+        return redirect(url_for("accueil"))
+    except ErreurMetier as e:
+        signaler(e)
+        return redirect(url_for("detail_compte", compte_id=compte_id))
 
 
-# ---------- Erreurs ----------
+@app.post("/comptes/<int:compte_id>/verrou")
+def verrou_carte(compte_id):
+    try:
+        verrouillee = banque.basculer_verrou_carte(g.client, compte_id)
+        flash("Carte verrouillée : les achats sont refusés jusqu'au déverrouillage." if verrouillee
+              else "Carte déverrouillée : vous pouvez de nouveau l'utiliser.", "succes")
+    except ErreurMetier as e:
+        signaler(e)
+    return redirect(url_for("detail_compte", compte_id=compte_id))
 
-@app.errorhandler(404)
-def introuvable(_e):
-    return render_template("erreur.html", page=None, titre="Page introuvable",
-                           message="Ce compte ou cette page n'existe pas."), 404
+
+@app.post("/comptes/<int:compte_id>/achat")
+def achat(compte_id):
+    try:
+        m = banque.achat_demo(g.client, compte_id, request.form.get("marchand"), request.form.get("montant"))
+        flash(f"Achat de {banque.argent(m)} chez {request.form.get('marchand')} autorisé.", "succes")
+    except ErreurMetier as e:
+        signaler(e)
+    return redirect(url_for("detail_compte", compte_id=compte_id) + "#outils")
 
 
-@app.errorhandler(pymysql.MySQLError)
-def base_indisponible(_e):
-    return render_template("erreur.html", page=None, titre="Base de données indisponible",
-                           message="La base MySQL ne répond pas. Réessayez dans quelques secondes."), 503
+@app.post("/comptes/<int:compte_id>/retrait")
+def retrait(compte_id):
+    try:
+        m = banque.retrait_demo(g.client, compte_id, request.form.get("montant"))
+        flash(f"Retrait de {banque.argent(m)} effectué au guichet automatique.", "succes")
+    except ErreurMetier as e:
+        signaler(e)
+    return redirect(url_for("detail_compte", compte_id=compte_id) + "#outils")
+
+
+@app.route("/ouvrir", methods=["GET", "POST"])
+def ouvrir():
+    form = request.form.to_dict() if request.method == "POST" else {"type": request.args.get("type", "")}
+    if request.method == "POST":
+        try:
+            cid = banque.ouvrir_compte(g.client, form)
+            c = banque.compte(g.client["id"], cid)
+            session["recu"] = {"titre": "Produit ouvert", "reference": c["numero"], "lignes": [
+                ("Produit", c["produit"]), ("Numéro", banque.masque(c["numero"]) if c["type"] == "CREDIT" else c["numero"]),
+                ("Solde", banque.argent(c["solde"])) if c["type"] != "CREDIT" else ("Limite de crédit", banque.argent(c["limite_credit"]))],
+                "note": "Votre carte arrivera par la poste d'ici 7 à 10 jours ouvrables. Vous pouvez déjà l'utiliser en ligne."
+                if c["type"] == "CREDIT" else "Le compte est prêt : vous pouvez y virer de l'argent dès maintenant.",
+                "lien": url_for("detail_compte", compte_id=cid), "lien_texte": "Voir le compte"}
+            return redirect(url_for("recu"))
+        except ErreurMetier as e:
+            signaler(e)
+    return render_template("ouvrir.html", page="ouvrir", form=form, limites=banque.LIMITES_CREDIT,
+                           comptes=banque.comptes(g.client["id"]), max_comptes=banque.MAX_COMPTES)
+
+
+# ---------- Virements entre mes comptes ----------
+
+def _ctx_virement():
+    return {"page": "virements", "comptes": banque.comptes(g.client["id"])}
+
+
+def _resume_virement(p):
+    carte = p["destination"]["type"] == "CREDIT"
+    return ("Paiement de carte de crédit" if carte else "Virement entre vos comptes",
+            [("De", banque.libelle(p["source"])), ("Vers", banque.libelle(p["destination"])),
+             ("Montant", banque.argent(p["montant"])), ("Date", "Aujourd'hui")], None)
+
+
+@app.route("/virements", methods=["GET", "POST"])
+def virements():
+    return operation("virement", "virements.html", banque.preparer_virement, banque.executer_virement,
+                     _resume_virement, _ctx_virement)
+
+
+# ---------- Interac ----------
+
+def _ctx_interac():
+    c = g.client
+    return {"page": "virements", "comptes": [x for x in banque.comptes(c["id"]) if x["type"] != "CREDIT"],
+            "contacts": banque.contacts(c["id"]), "reste": max(banque.INTERAC_PAR_JOUR - banque.envoye_24h(c["id"]), 0),
+            "maximum": banque.INTERAC_MAX}
+
+
+def _resume_interac(p):
+    lignes = [("De", banque.libelle(p["source"])), ("À", f"{p['contact']['nom']} ({p['contact']['courriel']})"),
+              ("Montant", banque.argent(p["montant"])), ("Frais", "0,00 $")]
+    if p["message"]:
+        lignes.append(("Message", p["message"]))
+    if p["autodepot"]:
+        note = "Ce destinataire est inscrit au dépôt automatique : l'argent sera déposé dans son compte tout de suite, sans question de sécurité."
+    else:
+        lignes.append(("Question de sécurité", p["question"]))
+        note = "L'argent quitte votre compte dès la confirmation. Vous pourrez annuler tant que le virement n'est pas déposé."
+    return "Virement Interac", lignes, note
+
+
+@app.route("/interac", methods=["GET", "POST"])
+def interac():
+    banque.expirer_interac()
+    return operation("interac", "interac.html", banque.preparer_interac, banque.executer_interac,
+                     _resume_interac, _ctx_interac)
+
+
+@app.route("/interac/destinataires", methods=["GET", "POST"])
+def destinataires():
+    form = {}
+    if request.method == "POST":
+        form = request.form.to_dict()
+        try:
+            contact = banque.ajouter_contact(g.client, form.get("nom"), form.get("courriel"))
+            flash(f"{contact['nom']} est ajouté à vos destinataires Interac.", "succes")
+            suite = request.form.get("suite")
+            return redirect(url_for("interac", contact=contact["id"]) if suite == "envoyer" else url_for("destinataires"))
+        except ErreurMetier as e:
+            signaler(e)
+    return render_template("destinataires.html", page="virements", form=form, contacts=banque.contacts(g.client["id"]))
+
+
+@app.post("/interac/destinataires/<int:contact_id>/supprimer")
+def supprimer_destinataire(contact_id):
+    if banque.supprimer_contact(g.client, contact_id):
+        flash("Destinataire retiré de votre liste.", "succes")
+    return redirect(url_for("destinataires"))
+
+
+@app.get("/interac/historique")
+def historique_interac():
+    banque.expirer_interac()
+    envoyes, recus = banque.historique_interac(g.client)
+    return render_template("interac_historique.html", page="virements", envoyes=envoyes, recus=recus,
+                           a_deposer=banque.interac_a_deposer(g.client))
+
+
+@app.route("/interac/envoyes/<int:vid>", methods=["GET", "POST"])
+def interac_envoye(vid):
+    v = banque.interac_envoye(g.client, vid)
+    if v is None:
+        abort(404)
+    if request.method == "POST":
+        try:
+            banque.annuler_interac(g.client, vid)
+            flash(f"Virement annulé : {banque.argent(v['montant'])} sont retournés dans votre compte.", "succes")
+        except ErreurMetier as e:
+            signaler(e)
+        return redirect(url_for("interac_envoye", vid=vid))
+    return render_template("interac_envoye.html", page="virements", v=v, annuler=request.args.get("annuler") == "1")
+
+
+@app.route("/interac/recus/<int:vid>", methods=["GET", "POST"])
+def interac_recu(vid):
+    v = banque.interac_recu(g.client, vid)
+    if v is None:
+        abort(404)
+    comptes = [x for x in banque.comptes(g.client["id"]) if x["type"] != "CREDIT"]
+    if request.method == "POST":
+        if request.form.get("action") == "refuser":
+            try:
+                banque.refuser_interac(g.client, vid)
+                flash("Virement refusé : l'argent retourne à l'expéditeur.", "succes")
+            except ErreurMetier as e:
+                signaler(e)
+            return redirect(url_for("historique_interac"))
+        try:
+            session["recu"] = banque.deposer_interac(g.client, vid, request.form.get("reponse"), request.form.get("compte"))
+            return redirect(url_for("recu"))
+        except ErreurMetier as e:
+            signaler(e)
+            v = banque.interac_recu(g.client, vid)
+            if v["statut"] != "EN_ATTENTE":
+                return redirect(url_for("historique_interac"))
+    return render_template("interac_recu.html", page="virements", v=v, comptes=comptes)
+
+
+# ---------- Factures ----------
+
+def _ctx_factures():
+    c = g.client
+    return {"page": "factures", "comptes": banque.comptes(c["id"]), "beneficiaires": banque.beneficiaires(c["id"]),
+            "date_max": (date.today() + timedelta(days=365)).isoformat()}
+
+
+def _resume_facture(p):
+    b = p["beneficiaire"]
+    immediat = p["date"] == date.today()
+    return ("Paiement de facture", [
+        ("À", f"{b['nom']}{' (' + b['surnom'] + ')' if b['surnom'] else ''}"), ("Numéro de compte", b["numero_reference"]),
+        ("De", banque.libelle(p["source"])), ("Montant", banque.argent(p["montant"])),
+        ("Date", "Aujourd'hui" if immediat else p["date"].strftime("%d/%m/%Y"))],
+        "Prévoyez 2 à 3 jours ouvrables pour que le fournisseur reçoive le paiement." if immediat
+        else "Le paiement sera fait à la date prévue si les fonds sont suffisants ce jour-là.")
+
+
+@app.route("/factures", methods=["GET", "POST"])
+def factures():
+    banque.traiter_echeances(g.client["id"])
+    return operation("facture", "factures.html", banque.preparer_facture, banque.executer_facture,
+                     _resume_facture, _ctx_factures)
+
+
+@app.route("/factures/fournisseurs", methods=["GET", "POST"])
+def fournisseurs():
+    form = {}
+    if request.method == "POST":
+        form = request.form.to_dict()
+        try:
+            banque.ajouter_beneficiaire(g.client, form.get("fournisseur"), form.get("reference"), form.get("surnom"))
+            flash(f"{banque.FOURNISSEURS[form['fournisseur']][0]} est ajouté à vos fournisseurs.", "succes")
+            return redirect(url_for("factures") if form.get("suite") == "payer" else url_for("fournisseurs"))
+        except ErreurMetier as e:
+            signaler(e)
+    return render_template("fournisseurs.html", page="factures", form=form, catalogue=banque.FOURNISSEURS,
+                           beneficiaires=banque.beneficiaires(g.client["id"]))
+
+
+@app.post("/factures/fournisseurs/<int:bid>/supprimer")
+def supprimer_fournisseur(bid):
+    try:
+        banque.supprimer_beneficiaire(g.client, bid)
+        flash("Fournisseur retiré de votre liste.", "succes")
+    except ErreurMetier as e:
+        signaler(e)
+    return redirect(url_for("fournisseurs"))
+
+
+@app.get("/factures/historique")
+def historique_factures():
+    banque.traiter_echeances(g.client["id"])
+    return render_template("factures_historique.html", page="factures", paiements=banque.paiements(g.client["id"]))
+
+
+@app.post("/factures/<int:pid>/annuler")
+def annuler_facture(pid):
+    try:
+        banque.annuler_paiement(g.client, pid)
+        flash("Paiement prévu annulé.", "succes")
+    except ErreurMetier as e:
+        signaler(e)
+    return redirect(url_for("historique_factures"))
+
+
+# ---------- Dépôt mobile de chèque ----------
+
+def _ctx_cheques():
+    c = g.client
+    return {"page": "cheques", "comptes": [x for x in banque.comptes(c["id"]) if x["type"] != "CREDIT"],
+            "depots": banque.depots_cheques(c["id"]), "maximum": banque.CHEQUE_MAX}
+
+
+def _resume_cheque(p):
+    return ("Dépôt de chèque", [("Dans", banque.libelle(p["compte"])), ("Montant", banque.argent(p["montant"])),
+                                ("Émis par", p["emetteur"]), ("Numéro du chèque", p["numero"]),
+                                ("Date du chèque", p["date_cheque"].strftime("%d/%m/%Y")), ("Photos", "Recto et verso reçues")],
+            "Vérifiez que le montant correspond exactement au montant écrit sur le chèque.")
+
+
+@app.route("/cheques", methods=["GET", "POST"])
+def cheques():
+    return operation("cheque", "cheques.html", banque.preparer_cheque, banque.executer_cheque,
+                     _resume_cheque, _ctx_cheques, fichiers=True)
+
+
+# ---------- Recherche ----------
+
+@app.get("/recherche")
+def recherche():
+    c = g.client
+    f = {k: request.args.get(k, "").strip() for k in ("q", "compte", "du", "au", "min", "max", "sens")}
+    erreurs, crit = [], {}
+    try:
+        crit["du"] = date.fromisoformat(f["du"]) if f["du"] else None
+        crit["au"] = date.fromisoformat(f["au"]) if f["au"] else None
+    except ValueError:
+        erreurs.append("Date invalide.")
+    for cle, nom in (("min", "mini"), ("max", "maxi")):
+        try:
+            crit[nom] = Decimal(f[cle].replace(",", ".").replace(" ", "")) if f[cle] else None
+        except Exception:
+            erreurs.append("Montant invalide.")
+    lance = any(f.values())
+    ops = []
+    if lance and not erreurs:
+        ops = banque.rechercher(c["id"], q=f["q"][:60], compte_id=f["compte"] or None, sens=f["sens"] or None, **crit)
+        if request.args.get("format") == "csv":
+            return _csv(ops, "recherche-minibanque.csv")
+    return render_template("recherche.html", page="recherche", f=f, ops=ops, lance=lance, erreurs=erreurs,
+                           comptes=banque.comptes(c["id"], ouverts=False))
+
+
+# ---------- Paramètres ----------
+
+@app.get("/parametres")
+def parametres():
+    c = g.client
+    journal = db.tous("SELECT * FROM journal_connexions WHERE client_id = %s ORDER BY date_evt DESC, id DESC LIMIT 8", (c["id"],))
+    return render_template("parametres.html", page="parametres", cles=auth.cles_de(c["id"]), journal=journal,
+                           comptes=[x for x in banque.comptes(c["id"]) if x["type"] != "CREDIT"],
+                           inactivite=auth.INACTIVITE_MINUTES, mdp_min=auth.MDP_MIN)
+
+
+@app.post("/parametres/coordonnees")
+def coordonnees():
+    tel = (request.form.get("telephone") or "").strip()
+    if tel and not re.fullmatch(r"[0-9+()\-.\s]{10,20}", tel):
+        signaler(ErreurMetier("Numéro de téléphone invalide, par exemple 418 555-0123.", "telephone"))
+    else:
+        db.ecrire("UPDATE clients SET telephone = %s WHERE id = %s", (tel, g.client["id"]))
+        flash("Coordonnées enregistrées.", "succes")
+    return redirect(url_for("parametres") + "#coordonnees")
+
+
+@app.post("/parametres/autodepot")
+def autodepot():
+    try:
+        c = banque.regler_autodepot(g.client, request.form.get("compte"))
+        flash(f"Dépôt automatique activé : les virements Interac envoyés à {g.client['courriel']} iront dans {banque.libelle(c)}."
+              if c else "Dépôt automatique désactivé : une question de sécurité sera demandée à vos expéditeurs.", "succes")
+    except ErreurMetier as e:
+        signaler(e)
+    return redirect(url_for("parametres") + "#interac")
+
+
+@app.post("/parametres/carte-client")
+def carte_client():
+    db.ecrire("UPDATE clients SET carte_verrouillee = NOT carte_verrouillee WHERE id = %s", (g.client["id"],))
+    flash("Carte client verrouillée : les retraits au guichet sont refusés." if not g.client["carte_verrouillee"]
+          else "Carte client déverrouillée.", "succes")
+    return redirect(url_for("parametres") + "#carte")
+
+
+@app.get("/plus")
+def plus():
+    return render_template("plus.html", page="plus")
 
 
 if __name__ == "__main__":

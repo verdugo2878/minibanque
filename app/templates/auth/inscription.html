@@ -1,0 +1,57 @@
+{% extends "auth/base_auth.html" %}
+{% from "_macros.html" import champ, erreur_champ, attrs_champ with context %}
+{% block titre %}Devenir client{% endblock %}
+
+{% block bandeau %}
+<p class="bandeau-sur"><a href="{{ url_for('auth.connexion') }}">Ouvrir une session</a> / Devenir client</p>
+<h1 id="titre-page">Devenir client</h1>
+<p class="bandeau-sous">Votre carte client et votre compte chèques sont ouverts tout de suite.</p>
+{% endblock %}
+
+{% block contenu %}
+<form class="formulaire" method="post" action="{{ url_for('auth.inscription') }}" data-envoi="Ouverture de votre accès…" novalidate>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+  <fieldset class="bloc groupe">
+    <legend class="bloc-tete"><h2>Vos renseignements</h2></legend>
+    <div class="deux">
+      {{ champ('prenom', 'Prénom', form.prenom, max=50, auto='given-name') }}
+      {{ champ('nom', 'Nom', form.nom, max=50, auto='family-name') }}
+    </div>
+    {{ champ('courriel', 'Courriel', form.courriel, type='email', max=120, auto='email', aide="Il sert à vous connecter et à recevoir les virements Interac.") }}
+    <div class="deux">
+      {{ champ('telephone', 'Téléphone', form.telephone, type='tel', max=20, auto='tel', requis=false) }}
+      {{ champ('date_naissance', 'Date de naissance', form.date_naissance, type='date', auto='bday', aide="18 ans ou plus.") }}
+    </div>
+  </fieldset>
+
+  <fieldset class="bloc groupe">
+    <legend class="bloc-tete"><h2>Votre mot de passe</h2></legend>
+    <div class="champ">
+      <label for="mot_de_passe">Mot de passe</label>
+      <div class="champ-mdp">
+        <input id="mot_de_passe" name="mot_de_passe" type="password" minlength="{{ mdp_min }}" maxlength="128" autocomplete="new-password" required{{ attrs_champ('mot_de_passe', True) }}>
+        <button type="button" class="voir-mdp" aria-controls="mot_de_passe" aria-pressed="false">
+          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+          <span>Afficher</span>
+        </button>
+      </div>
+      {{ erreur_champ('mot_de_passe') }}
+      <span class="aide" id="aide-mot_de_passe">Au moins {{ mdp_min }} caractères, avec au moins une lettre et un chiffre.</span>
+    </div>
+    {{ champ('confirmation', 'Confirmer le mot de passe', '', type='password', max=128, auto='new-password') }}
+  </fieldset>
+
+  <div class="champ">
+    <label class="case">
+      <input type="checkbox" name="conditions" value="1" {% if form.conditions %}checked{% endif %} required{{ attrs_champ('conditions') }}>
+      <span>J'accepte les conditions d'utilisation de la banque en ligne et je comprends que MiniBanque est un prototype de démonstration.</span>
+    </label>
+    {{ erreur_champ('conditions') }}
+  </div>
+
+  <button type="submit" class="btn btn-primaire btn-plein">Ouvrir mon accès</button>
+</form>
+
+<p class="note centre">Déjà client ? <a href="{{ url_for('auth.connexion') }}">Ouvrir une session</a></p>
+{% endblock %}

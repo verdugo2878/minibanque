@@ -334,6 +334,123 @@ button[aria-busy="true"] { cursor: progress; }
 .btn-primaire[aria-busy="true"] { background: var(--rouge-fonce); }
 [hidden] { display: none !important; }
 
+/* ---------- Banque en ligne (version 2) ---------- */
+.avatar { background: var(--rouge-voile); color: var(--rouge-fonce); }
+.avatar.petit { width: 36px; height: 36px; flex-shrink: 0; }
+.nav a { position: relative; }
+.pastille { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 6px; margin-left: 6px; border-radius: 10px; background: var(--rouge); color: var(--blanc); font-size: 0.75rem; font-weight: 700; }
+.onglets .pastille { position: absolute; top: 4px; margin-left: 22px; }
+.onglets a { position: relative; }
+.colonne-etroite { width: 100%; max-width: 640px; display: flex; flex-direction: column; gap: var(--e5); }
+.sous-nav { margin-top: calc(-1 * var(--e2)); }
+.sous-nav a[aria-current="page"] { background: var(--encre); border-color: var(--encre); color: var(--blanc); }
+.raccourcis form { display: flex; }
+.raccourcis form + a, .raccourcis a + form { border-left: 1px solid var(--trait-fort); }
+.raccourcis button {
+  flex: 1; display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 56px; padding: 0 var(--e3); border: 0; background: none;
+  color: var(--encre); font-weight: 600; transition: background-color var(--duree), color var(--duree);
+}
+.raccourcis button svg { color: var(--rouge); }
+.raccourcis button:hover { background: var(--rouge-voile); color: var(--rouge-fonce); }
+
+/* Avis (virement Interac à déposer) */
+.avis { display: flex; align-items: center; gap: var(--e3); padding: var(--e3) var(--e4); border: 1px solid var(--rouge); border-left-width: 4px; border-radius: var(--rayon); color: var(--encre); text-decoration: none; background: var(--rouge-voile); }
+.avis > svg:first-child { color: var(--rouge); }
+.avis > span { flex: 1; display: flex; flex-direction: column; }
+.avis strong { font-weight: 600; }
+.avis span span { font-size: var(--t-s); color: var(--ardoise); }
+.avis:hover strong { text-decoration: underline; }
+
+/* Lignes de comptes */
+.compte-icone { width: 40px; height: 40px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; background: var(--papier); color: var(--rouge); border: 1px solid var(--trait); }
+.compte-icone.credit { background: var(--encre); color: var(--blanc); border-color: var(--encre); }
+.compte-solde { display: flex; flex-direction: column; align-items: flex-end; text-align: right; }
+.compte-solde-titre { font-size: var(--t-xs); font-weight: 400; color: var(--ardoise); }
+.compte-solde-sous { font-size: var(--t-xs); font-weight: 400; color: var(--ardoise); }
+.etiquette { display: inline-block; padding: 0 6px; border-radius: 3px; background: var(--encre); color: var(--blanc); font-size: var(--t-xs); font-weight: 600; }
+.lien-icone { display: inline-flex; align-items: center; gap: 6px; }
+
+/* Statuts */
+.statut { display: inline-block; margin-top: 2px; padding: 1px 8px; border-radius: 10px; font-size: var(--t-xs); font-weight: 600; white-space: nowrap; }
+.statut-en_attente, .statut-prevu { background: #FEF3C7; color: #7C4A03; }
+.statut-depose, .statut-effectue { background: var(--vert-voile); color: #14532D; }
+.statut-annule, .statut-refuse, .statut-expire, .statut-echoue { background: #F1F5F9; color: #334155; }
+.statut-echoue { background: var(--rouge-voile); color: var(--rouge-fonce); }
+
+/* Étapes : saisie, vérification, confirmation */
+.etapes { display: flex; gap: var(--e2); margin: 0; padding: 0; list-style: none; counter-reset: etape; }
+.etapes li { flex: 1; display: flex; align-items: center; gap: var(--e2); padding-bottom: var(--e2); border-bottom: 3px solid var(--trait-fort); font-size: var(--t-s); color: var(--ardoise); font-weight: 500; }
+.etapes li span { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--trait-fort); font-size: var(--t-xs); font-weight: 700; }
+.etapes li.fait { border-bottom-color: var(--encre); color: var(--encre); }
+.etapes li.fait span { background: var(--encre); border-color: var(--encre); color: var(--blanc); }
+.etapes li.actuelle { border-bottom-color: var(--rouge); color: var(--encre); font-weight: 600; }
+.etapes li.actuelle span { background: var(--rouge); border-color: var(--rouge); color: var(--blanc); }
+
+/* Vérification et reçu */
+.details.grands div { padding: var(--e3) 0; font-size: var(--t-m); }
+.encadre { padding: var(--e3) var(--e4); background: var(--papier); border-left: 3px solid var(--trait-fort); }
+.actions-pile { flex-direction: column; align-items: stretch; }
+.centre { text-align: center; align-self: center; }
+.recu-tete { display: flex; align-items: center; gap: var(--e3); }
+.recu-icone { color: var(--vert); display: inline-flex; }
+.recu-tete h2 { font-size: var(--t-xl); font-weight: 600; }
+
+/* Formulaires */
+.champ textarea { padding: var(--e3); border: 1px solid #64748B; border-radius: var(--rayon); font: inherit; resize: vertical; min-height: 72px; }
+.champ textarea:focus { outline: 3px solid var(--focus); outline-offset: 1px; border-color: var(--encre); }
+.champ-fichier { padding: 10px var(--e3) !important; height: auto !important; }
+.groupe { border: 0; margin: 0; padding: var(--e3) 0 0; }
+.groupe legend { padding: 0; width: 100%; }
+.groupe-simple { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--e3); }
+.groupe-simple legend { font-weight: 600; margin-bottom: var(--e2); padding: 0; }
+.case { display: flex; align-items: flex-start; gap: var(--e3); font-weight: 400 !important; cursor: pointer; }
+.case input { width: 22px; height: 22px; margin-top: 1px; accent-color: var(--rouge); flex-shrink: 0; }
+.formulaire.compact { gap: var(--e3); }
+.ligne-champ { display: flex; gap: var(--e2); }
+.ligne-champ input { flex: 1; min-width: 0; }
+.filtres-releve { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--e3); align-items: end; }
+.filtres-releve .champ-q { grid-column: 1 / -1; }
+.filtres-releve .champ input, .filtres-releve .champ select { width: 100%; min-width: 0; }
+.filtres-releve .champ input, .filtres-releve .champ select { height: 44px; }
+.filtres-releve .actions { grid-column: 1 / -1; }
+.large-filtres { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.large-filtres .champ-q { grid-column: span 2; }
+.citation { margin: 0; padding: var(--e3) var(--e4); border-left: 3px solid var(--rouge); background: var(--papier); font-style: italic; display: flex; flex-direction: column; gap: 4px; }
+.citation span { font-style: normal; font-size: var(--t-s); color: var(--ardoise); }
+
+/* Ouvrir un compte : choix du produit */
+.produits { border: 0; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--e4); }
+.produit { position: relative; display: flex; flex-direction: column; gap: var(--e2); padding: var(--e5) var(--e4) var(--e4); border: 1px solid var(--trait-fort); border-radius: var(--rayon); cursor: pointer; transition: border-color var(--duree), box-shadow var(--duree); }
+.produit:hover { border-color: var(--encre); }
+.produit:has(input:checked) { border-color: var(--rouge); box-shadow: inset 0 0 0 2px var(--rouge); }
+.produit:has(input:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; }
+.produit input { position: absolute; top: var(--e4); right: var(--e4); width: 20px; height: 20px; accent-color: var(--rouge); }
+.produit-icone { color: var(--rouge); }
+.produit-nom { font-weight: 600; font-size: var(--t-l); padding-right: var(--e5); }
+.produit-accroche { color: var(--ardoise); font-size: var(--t-s); }
+.produit-avantages { display: flex; flex-direction: column; gap: 4px; font-size: var(--t-s); }
+.produit-avantages li::before { content: "✓ "; color: var(--vert); font-weight: 700; }
+.produit-compte { margin-top: auto; font-size: var(--t-xs); color: var(--ardoise); }
+.formulaire:has(input[name="type"][value="CREDIT"]:checked) .option-depot,
+.formulaire:not(:has(input[name="type"][value="CREDIT"]:checked)) .option-credit { display: none; }
+
+/* Carte de crédit visuelle */
+.carte-visuelle { position: relative; aspect-ratio: 1.586; max-width: 340px; padding: var(--e4) var(--e5); border-radius: 12px; color: var(--blanc); background: linear-gradient(135deg, #8F0A1F 0%, #C8102E 60%, #E04A5F 100%); display: grid; grid-template-rows: auto 1fr auto auto; overflow: hidden; }
+.carte-visuelle.verrouillee { filter: grayscale(0.85); }
+.carte-marque { font-weight: 700; font-size: var(--t-l); letter-spacing: -0.01em; }
+.carte-puce { width: 40px; height: 30px; border-radius: 6px; background: linear-gradient(135deg, #F5D78E, #C9A44C); align-self: center; }
+.carte-numero { font-size: var(--t-l); letter-spacing: 0.08em; font-weight: 500; }
+.carte-nom { font-size: var(--t-s); text-transform: uppercase; letter-spacing: 0.06em; opacity: .9; }
+.carte-verrou { position: absolute; top: var(--e4); right: var(--e4); display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 10px; background: rgba(15, 23, 42, .8); font-size: var(--t-xs); font-weight: 600; }
+
+/* Paramètres */
+.reglage { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--e4); padding: var(--e4) 0; border-top: 1px solid var(--trait); flex-wrap: wrap; }
+.reglage.colonne { flex-direction: column; align-items: stretch; }
+.reglage-texte { flex: 1; min-width: 240px; display: flex; flex-direction: column; gap: 4px; }
+.reglage h3 { font-size: var(--t-m); font-weight: 600; }
+.menu-plus { border-top: 2px solid var(--encre); }
+.nouveau-client { margin-top: var(--e2); }
+
 /* ---------- Pied de page ---------- */
 .pied { border-top: 1px solid var(--trait); background: var(--papier); font-size: var(--t-s); color: var(--ardoise); }
 .pied-ligne { display: flex; justify-content: space-between; gap: var(--e4); flex-wrap: wrap; padding-top: var(--e4); padding-bottom: var(--e4); }
@@ -345,6 +462,10 @@ button[aria-busy="true"] { cursor: progress; }
 
 /* ---------- Tablette ---------- */
 @media (max-width: 1360px) {
+  .entete-ligne { gap: var(--e5); }
+  .profil-nom { display: none; }
+  .recherche-entete input { width: 120px; }
+  .nav a { padding: 0 10px; }
   .deconnexion-texte { display: none; }
   .deconnexion button { min-width: 40px; justify-content: center; padding: 0 var(--e2); }
 }
@@ -378,6 +499,13 @@ button[aria-busy="true"] { cursor: progress; }
   .chiffres { grid-template-columns: 1fr; gap: var(--e2); }
   .chiffres div { display: flex; justify-content: space-between; align-items: baseline; }
   .deux { grid-template-columns: 1fr; }
+  .produits { grid-template-columns: 1fr; }
+  .filtres-releve, .large-filtres { grid-template-columns: 1fr 1fr; }
+  .filtres-releve .champ-q, .large-filtres .champ-q { grid-column: 1 / -1; }
+  .etapes li { font-size: var(--t-xs); }
+  .compte-solde-sous { display: none; }
+  .ligne-champ { flex-direction: column; }
+  .raccourcis button { flex-direction: column; gap: 4px; min-height: 72px; text-align: center; font-size: var(--t-s); }
   .colonnes.avec-solde { display: none; }
   .releve-ligne.avec-solde { grid-template-columns: 56px minmax(0, 1fr) auto; }
   .releve-ligne.avec-solde .releve-solde { grid-column: 3; text-align: right; font-size: var(--t-xs); margin-top: -10px; }

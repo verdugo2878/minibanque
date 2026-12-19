@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icone, choix_compte, champ_montant, champ, etapes, nav_virements, erreur_champ, attrs_champ with context %}
+{% block titre %}Virement Interac{% endblock %}
+
+{% block bandeau %}
+<p class="bandeau-sur">Virements</p>
+<h1 id="titre-page">Envoyer un virement Interac</h1>
+<p class="bandeau-sous">Envoyez de l'argent à quelqu'un avec son adresse courriel.</p>
+{% endblock %}
+
+{% block bandeau_droite %}
+<div class="bandeau-chiffre">
+  <span>Vous pouvez encore envoyer</span>
+  <strong>{{ reste | argent }}</strong>
+  <span>sur 24 heures</span>
+</div>
+{% endblock %}
+
+{% block contenu %}
+{{ nav_virements('interac') }}
+<div class="colonne-etroite">
+  {{ etapes(1) }}
+  {% if not contacts %}
+  <section class="bloc" aria-labelledby="t-premier">
+    <div class="bloc-tete"><h2 id="t-premier">Ajoutez d'abord un destinataire</h2></div>
+    <p class="note">Le destinataire reçoit un avis par courriel. Il peut être client de MiniBanque ou d'une autre banque.</p>
+    <a class="btn btn-primaire" href="{{ url_for('destinataires') }}">{{ icone('plus') }}Ajouter un destinataire</a>
+  </section>
+  {% else %}
+  <form class="formulaire" method="post" action="{{ url_for('interac') }}" data-envoi="Vérification…" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="etape" value="verifier">
+    <div class="champ">
+      <label for="contact">À</label>
+      <select id="contact" name="contact" required{{ attrs_champ('contact') }}>
+        <option value="">Choisissez un destinataire</option>
+        {% for d in contacts %}<option value="{{ d.id }}" {% if (form.contact | string) == (d.id | string) %}selected{% endif %}>{{ d.nom }} ({{ d.courriel }})</option>{% endfor %}
+      </select>
+      {{ erreur_champ('contact') }}
+      <a class="lien" href="{{ url_for('destinataires') }}">Ajouter un destinataire</a>
+    </div>
+    {{ choix_compte('source', 'De', comptes, form.source) }}
+    {{ champ_montant(form.montant, aide="Au plus " ~ (maximum | argent) ~ " par virement. Sans frais.") }}
+    <div class="champ">
+      <label for="message">Message <span class="requis">(facultatif)</span></label>
+      <textarea id="message" name="message" maxlength="250" rows="2"{{ attrs_champ('message') }}>{{ form.message }}</textarea>
+      {{ erreur_champ('message') }}
+    </div>
+    <fieldset class="groupe-simple">
+      <legend>Question de sécurité</legend>
+      <p class="aide">Le destinataire doit y répondre pour déposer l'argent. Elle n'est pas demandée s'il est inscrit au dépôt automatique.</p>
+      {{ champ('question', 'Question', form.question, max=100, requis=false, aide="Par exemple : Dans quelle ville nous sommes-nous rencontrés ?") }}
+      {{ champ('reponse', 'Réponse', form.reponse, max=25, requis=false, aide="3 à 25 caractères, sans espace. Donnez-la au destinataire en personne ou par téléphone, jamais dans le message.") }}
+    </fieldset>
+    <button type="submit" class="btn btn-primaire btn-plein">Continuer</button>
+  </form>
+  {% endif %}
+</div>
+{% endblock %}

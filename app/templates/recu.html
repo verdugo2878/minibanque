@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icone, etapes with context %}
+{% block titre %}{{ r.titre }}{% endblock %}
+
+{% block bandeau %}
+<p class="bandeau-sur">Confirmation</p>
+<h1 id="titre-page">{{ r.titre }}</h1>
+<p class="bandeau-sous">Numéro de confirmation : <strong>{{ r.reference }}</strong></p>
+{% endblock %}
+
+{% block contenu %}
+<div class="colonne-etroite">
+  {{ etapes(3) }}
+  <section class="bloc recu" aria-labelledby="t-recu">
+    <div class="recu-tete">
+      <span class="recu-icone">{{ icone('ok', 32) }}</span>
+      <h2 id="t-recu">{{ r.titre }}</h2>
+    </div>
+    <dl class="details grands">
+      {% for nom, valeur in r.lignes %}<div><dt>{{ nom }}</dt><dd>{{ valeur }}</dd></div>{% endfor %}
+      <div><dt>Confirmation</dt><dd>{{ r.reference }}</dd></div>
+    </dl>
+    {% if r.note %}<p class="note encadre">{{ r.note }}</p>{% endif %}
+    <div class="actions actions-pile">
+      {% if r.lien %}<a class="btn btn-primaire btn-plein" href="{{ r.lien }}">{{ r.lien_texte }}</a>{% endif %}
+      <a class="btn {{ 'btn-discret' if r.lien else 'btn-primaire' }} btn-plein" href="{{ url_for('accueil') }}">Retour à mes comptes</a>
+    </div>
+  </section>
+</div>
+{% endblock %}

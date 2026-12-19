@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icone, ligne_compte, ligne_mouvement with context %}
+{% block titre %}Mes comptes{% endblock %}
+
+{% block bandeau %}
+<p class="bandeau-sur">{{ aujourdhui | capitalize }}</p>
+<h1 id="titre-page">Bonjour, {{ client.prenom }}</h1>
+<p class="bandeau-sous">Carte client {{ client.numero_carte | masque }}</p>
+{% endblock %}
+
+{% block bandeau_droite %}
+<div class="bandeau-chiffre">
+  <span>Avoirs dans vos comptes</span>
+  <strong>{{ s.avoirs | argent }}</strong>
+</div>
+{% endblock %}
+
+{% block contenu %}
+{% if bienvenue %}
+<div class="message succes" role="status">
+  {{ icone('ok') }}
+  <span>Bienvenue chez MiniBanque ! Votre compte chèques est ouvert. Votre numéro de carte client est <strong>{{ client.numero_carte | numero_carte }}</strong> : vous pouvez l'utiliser, comme votre courriel, pour vous connecter.</span>
+</div>
+{% endif %}
+
+{% for v in a_deposer %}
+<a class="avis" href="{{ url_for('interac_recu', vid=v.id) }}">
+  {{ icone('interac', 22) }}
+  <span><strong>{{ v.exp_prenom }} {{ v.exp_nom }} vous a envoyé {{ v.montant | argent }}</strong><span>Virement Interac à déposer avant le {{ v.date_expiration | date_courte }}</span></span>
+  {{ icone('chevron', 18) }}
+</a>
+{% endfor %}
+
+<nav class="raccourcis" aria-label="Opérations courantes">
+  <a href="{{ url_for('virements') }}">{{ icone('virer') }}Virer entre mes comptes</a>
+  <a href="{{ url_for('interac') }}">{{ icone('interac') }}Virement Interac</a>
+  <a href="{{ url_for('factures') }}">{{ icone('facture') }}Payer une facture</a>
+  <a href="{{ url_for('cheques') }}">{{ icone('cheque') }}Déposer un chèque</a>
+</nav>
+
+<div class="grille">
+  <div class="large pile">
+    <section class="bloc" aria-labelledby="t-bancaires">
+      <div class="bloc-tete">
+        <h2 id="t-bancaires">Comptes bancaires</h2>
+        <a class="lien" href="{{ url_for('ouvrir') }}">Ouvrir un compte</a>
+      </div>
+      {% if s.bancaires %}
+      <ul class="releve">{% for c in s.bancaires %}{{ ligne_compte(c) }}{% endfor %}</ul>
+      <div class="total"><span>Total</span><strong>{{ s.avoirs | argent }}</strong></div>
+      {% else %}
+      <div class="vide"><p>Aucun compte bancaire ouvert.</p><a class="btn btn-primaire" href="{{ url_for('ouvrir', type='CHEQUES') }}">Ouvrir un compte chèques</a></div>
+      {% endif %}
+    </section>
+
+    <section class="bloc" aria-labelledby="t-cartes">
+      <div class="bloc-tete">
+        <h2 id="t-cartes">Cartes de crédit</h2>
+        {% if s.cartes %}<span class="note">Solde dû total {{ s.dettes | argent }}</span>{% endif %}
+      </div>
+      {% if s.cartes %}
+      <ul class="releve">{% for c in s.cartes %}{{ ligne_compte(c) }}{% endfor %}</ul>
+      {% else %}
+      <div class="vide">
+        <p>Vous n'avez pas encore de carte de crédit MiniBanque. 1 % en remises sur tous vos achats, sans frais annuels.</p>
+        <a class="btn btn-discret" href="{{ url_for('ouvrir', type='CREDIT') }}">{{ icone('carte') }}Demander une carte</a>
+      </div>
+      {% endif %}
+    </section>
+  </div>
+
+  <div class="etroit pile">
+    <section class="bloc" aria-labelledby="t-recents">
+      <div class="bloc-tete">
+        <h2 id="t-recents">Opérations récentes</h2>
+        <a class="lien" href="{{ url_for('recherche', du=(date_jour[:8] ~ '01')) }}">Tout voir</a>
+      </div>
+      {% if recents %}
+      <ul class="releve">{% for m in recents %}{{ ligne_mouvement(m, avec_compte=true) }}{% endfor %}</ul>
+      {% else %}
+      <p class="note">Aucune opération pour l'instant.</p>
+      {% endif %}
+    </section>
+
+    {% if prevus %}
+    <section class="bloc" aria-labelledby="t-prevus">
+      <div class="bloc-tete">
+        <h2 id="t-prevus">Paiements prévus</h2>
+        <a class="lien" href="{{ url_for('historique_factures') }}">Gérer</a>
+      </div>
+      <ul class="releve">
+        {% for p in prevus %}
+        <li class="releve-ligne">
+          <span class="releve-date"><span>{{ p.date_prevue | jour_mois }}</span><span>{{ p.date_prevue.year }}</span></span>
+          <span class="releve-desc"><strong>{{ p.fournisseur_nom }}</strong><span>Paiement prévu</span></span>
+          <span class="releve-montant">{{ p.montant | argent }}</span>
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

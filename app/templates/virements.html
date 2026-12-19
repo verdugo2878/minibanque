@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icone, choix_compte, champ_montant, etapes, nav_virements with context %}
+{% block titre %}Virer entre mes comptes{% endblock %}
+
+{% block bandeau %}
+<p class="bandeau-sur">Virements</p>
+<h1 id="titre-page">Virer entre mes comptes</h1>
+<p class="bandeau-sous">Instantané et sans frais. Payez aussi votre carte de crédit ici.</p>
+{% endblock %}
+
+{% block contenu %}
+{{ nav_virements('virement') }}
+<div class="colonne-etroite">
+  {{ etapes(1) }}
+  {% if comptes | length < 2 %}
+  <div class="vide">
+    <p>Il faut au moins deux comptes pour faire un virement entre vos comptes.</p>
+    <a class="btn btn-primaire" href="{{ url_for('ouvrir') }}">Ouvrir un compte</a>
+  </div>
+  {% else %}
+  <form class="formulaire" method="post" action="{{ url_for('virements') }}" data-envoi="Vérification…" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="etape" value="verifier">
+    {{ choix_compte('source', 'De', comptes | rejectattr('type', 'equalto', 'CREDIT') | list, form.source, vide='Choisissez le compte à débiter') }}
+    {{ choix_compte('destination', 'Vers', comptes, form.destination, vide='Choisissez le compte à créditer', avec_dispo=false, aide="Choisissez une carte de crédit pour la payer.") }}
+    {{ champ_montant(form.montant) }}
+    <button type="submit" class="btn btn-primaire btn-plein">Continuer</button>
+  </form>
+  {% endif %}
+</div>
+{% endblock %}

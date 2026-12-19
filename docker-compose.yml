@@ -36,8 +36,10 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:?Renseignez DB_PASSWORD dans .env}
       SECRET_KEY: ${SECRET_KEY:?Renseignez SECRET_KEY dans .env}
       APP_VERSION: ${APP_VERSION:-1.0}
-      ADMIN_IDENTIFIANT: ${ADMIN_IDENTIFIANT:-admin}
-      ADMIN_MOT_DE_PASSE: ${ADMIN_MOT_DE_PASSE:?Renseignez ADMIN_MOT_DE_PASSE dans .env}
+      # Facultatif : client de démonstration créé au démarrage (comptes, carte, historique)
+      DEMO_COURRIEL: ${DEMO_COURRIEL:-}
+      DEMO_MOT_DE_PASSE: ${DEMO_MOT_DE_PASSE:-}
+      BONUS_BIENVENUE: ${BONUS_BIENVENUE:-1000}
       COOKIE_SECURISE: ${COOKIE_SECURISE:-0}
     ports:
       - "8000:8000"

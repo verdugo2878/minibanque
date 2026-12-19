@@ -1,44 +1,39 @@
 {% extends "auth/base_auth.html" %}
-{% block titre %}Vérification{% endblock %}
+{% block titre %}Validation en deux étapes{% endblock %}
 
 {% block bandeau %}
-<p class="bandeau-sur">Étape 2 sur 2</p>
+<p class="bandeau-sur">Validation en deux étapes</p>
 <h1 id="titre-page">Confirmez que c'est vous</h1>
-<p class="bandeau-sous">Bonjour {{ u.identifiant }}. Choisissez une méthode de vérification.</p>
+<p class="bandeau-sous">Bonjour {{ c.prenom }}, vous avez activé la validation en deux étapes.</p>
 {% endblock %}
 
 {% block contenu %}
-{% if nb_cles %}
-<section class="bloc methode" aria-labelledby="t-cle" data-cle-connexion
-         data-options="{{ url_for('auth.cle_connexion_options') }}" data-verifier="{{ url_for('auth.cle_connexion_verifier') }}">
-  <div class="bloc-tete"><h2 id="t-cle">Face ID ou empreinte</h2></div>
-  <p class="note">Utilisez la clé d'accès enregistrée sur votre téléphone ou votre ordinateur (Face ID, Touch ID, empreinte, Windows Hello).</p>
-  <button type="button" class="btn btn-primaire btn-plein" data-action="cle-connexion">
-    <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M9 9.5v1M15 9.5v1M12 9.5v3.5h-1M9.5 16a3.5 3.5 0 0 0 5 0"/></svg>
-    <span>Utiliser Face ID ou l'empreinte</span>
-  </button>
-  <p class="note indisponible" hidden>Ce navigateur ne permet pas Face ID ici : il faut une adresse en HTTPS ou <strong>localhost</strong>. Utilisez le code de l'application ci-dessous.</p>
-</section>
-
-<p class="separateur"><span>ou</span></p>
-{% endif %}
-
-<section class="bloc methode" aria-labelledby="t-code">
+<section class="bloc" aria-labelledby="t-code">
   <div class="bloc-tete"><h2 id="t-code">Code de l'application d'authentification</h2></div>
   <form class="formulaire" method="post" action="{{ url_for('auth.verifier_code') }}" data-envoi="Vérification…">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <div class="champ">
       <label for="code">Code à 6 chiffres</label>
       <input id="code" class="champ-code" name="code" type="text" inputmode="numeric" pattern="[0-9 ]{6,7}" maxlength="7"
-             autocomplete="one-time-code" required aria-describedby="aide-code" {% if not nb_cles %}autofocus{% endif %}>
-      <span class="aide" id="aide-code">Ouvrez Google Authenticator, Microsoft Authenticator ou une application semblable, à la ligne « MiniBanque ». Le code change toutes les 30 secondes.</span>
+             autocomplete="one-time-code" required autofocus aria-describedby="aide-code">
+      <span class="aide" id="aide-code">Ouvrez votre application d'authentification à la ligne « MiniBanque ». Le code change toutes les 30 secondes.</span>
     </div>
-    <button type="submit" class="btn {{ 'btn-discret' if nb_cles else 'btn-primaire' }} btn-plein">Valider le code</button>
+    <button type="submit" class="btn btn-primaire btn-plein">Valider</button>
   </form>
 </section>
 
+{% if nb_cles %}
+<div class="methode" data-cle-connexion data-options="{{ url_for('auth.cle_connexion_options') }}" data-verifier="{{ url_for('auth.cle_connexion_verifier') }}">
+  <p class="separateur"><span>ou</span></p>
+  <button type="button" class="btn btn-discret btn-plein" data-action="cle-connexion">
+    <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M9 9.5v1M15 9.5v1M12 9.5v3.5h-1M9.5 16a3.5 3.5 0 0 0 5 0"/></svg>
+    <span>Utiliser Face ID ou l'empreinte</span>
+  </button>
+  <p class="note indisponible" hidden>Face ID n'est offert qu'en HTTPS ou sur <strong>localhost</strong>.</p>
+</div>
+{% endif %}
+
 <div class="auth-bas">
-  <p class="note" data-delai="{{ reste }}">Pour votre sécurité, cette étape doit être terminée en {{ (reste / 60) | round(0, 'ceil') | int }} minutes au plus.</p>
   <form method="post" action="{{ url_for('auth.annuler') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <button type="submit" class="lien-bouton">Ce n'est pas moi : recommencer</button>

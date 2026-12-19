@@ -1,0 +1,152 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icone, champ, erreur_champ, attrs_champ with context %}
+{% block titre %}Profil et paramètres{% endblock %}
+
+{% block bandeau %}
+<p class="bandeau-sur">Profil et paramètres</p>
+<h1 id="titre-page">{{ client.prenom }} {{ client.nom }}</h1>
+<p class="bandeau-sous">Client depuis le {{ client.date_creation | date_longue }}</p>
+{% endblock %}
+
+{% block contenu %}
+<nav class="filtres sous-nav" aria-label="Sections des paramètres">
+  <a href="#coordonnees">Coordonnées</a><a href="#securite">Sécurité</a><a href="#interac">Interac</a><a href="#carte">Carte client</a><a href="#activite">Activité</a>
+</nav>
+
+<div class="grille">
+  <div class="large pile">
+    <section class="bloc" id="coordonnees" aria-labelledby="t-coord">
+      <div class="bloc-tete"><h2 id="t-coord">Coordonnées</h2></div>
+      <dl class="details">
+        <div><dt>Courriel (identifiant et Interac)</dt><dd>{{ client.courriel }}</dd></div>
+        <div><dt>Carte client</dt><dd>{{ client.numero_carte | numero_carte }}</dd></div>
+        <div><dt>Date de naissance</dt><dd>{{ client.date_naissance | date_longue }}</dd></div>
+      </dl>
+      <form class="formulaire compact" method="post" action="{{ url_for('coordonnees') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="champ">
+          <label for="telephone">Téléphone</label>
+          <div class="ligne-champ">
+            <input id="telephone" name="telephone" type="tel" maxlength="20" autocomplete="tel" value="{{ client.telephone }}"{{ attrs_champ('telephone') }}>
+            <button type="submit" class="btn btn-discret">Enregistrer</button>
+          </div>
+          {{ erreur_champ('telephone') }}
+        </div>
+      </form>
+    </section>
+
+    <section class="bloc" id="securite" aria-labelledby="t-secu">
+      <div class="bloc-tete"><h2 id="t-secu">Sécurité</h2></div>
+
+      <div class="reglage">
+        <div class="reglage-texte">
+          <h3>Validation en deux étapes</h3>
+          <p class="note">{% if client.double_facteur %}Activée : après le mot de passe, un code de votre application d'authentification est demandé.{% else %}Désactivée : seul le mot de passe est demandé. Activez-la pour plus de sécurité.{% endif %}</p>
+        </div>
+        {% if client.double_facteur %}
+        <form class="formulaire compact" method="post" action="{{ url_for('auth.desactiver_deux_etapes') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="text" name="username" value="{{ client.courriel }}" autocomplete="username" hidden>
+          <div class="champ">
+            <label for="mdp_desactiver">Mot de passe pour désactiver</label>
+            <div class="ligne-champ">
+              <input id="mdp_desactiver" name="mot_de_passe" type="password" autocomplete="current-password" required{{ attrs_champ('mdp_desactiver') }}>
+              <button type="submit" class="btn btn-danger-contour">Désactiver</button>
+            </div>
+            {{ erreur_champ('mdp_desactiver') }}
+          </div>
+        </form>
+        {% else %}
+        <a class="btn btn-primaire" href="{{ url_for('auth.activer_deux_etapes') }}">Activer</a>
+        {% endif %}
+      </div>
+
+      <div class="reglage colonne" data-cle-ajout data-options="{{ url_for('auth.cle_ajout_options') }}" data-enregistrer="{{ url_for('auth.cle_ajout_enregistrer') }}">
+        <div class="reglage-texte">
+          <h3>Face ID ou empreinte</h3>
+          <p class="note">Connectez-vous d'un regard ou d'un doigt, sans mot de passe. Votre visage et votre empreinte restent sur l'appareil : MiniBanque ne reçoit qu'une signature.</p>
+        </div>
+        {% if cles %}
+        <ul class="releve">
+          {% for k in cles %}
+          <li class="appareil">
+            <span class="compte-icone" aria-hidden="true">{{ icone('visage') }}</span>
+            <span class="appareil-texte"><strong>{{ k.nom }}</strong><span>Ajouté le {{ k.date_creation | date_courte }}{% if k.derniere_utilisation %}, utilisé le {{ k.derniere_utilisation | date_courte }}{% endif %}</span></span>
+            <form method="post" action="{{ url_for('auth.cle_supprimer', cle_id=k.id) }}" data-confirmer="Retirer « {{ k.nom }} » ? Cet appareil ne pourra plus servir à vous connecter.">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button type="submit" class="btn btn-danger-contour btn-petit">Retirer<span class="sr-only"> {{ k.nom }}</span></button>
+            </form>
+          </li>
+          {% endfor %}
+        </ul>
+        {% endif %}
+        <form class="formulaire compact ajout-cle" data-action="cle-ajout" novalidate>
+          <div class="champ">
+            <label for="nom-appareil">Nom de cet appareil</label>
+            <div class="ligne-champ">
+              <input id="nom-appareil" name="nom" type="text" maxlength="60" autocomplete="off">
+              <button type="submit" class="btn btn-primaire">{{ icone('visage') }}<span>Activer sur cet appareil</span></button>
+            </div>
+          </div>
+          <p class="note indisponible" hidden>Face ID n'est offert qu'en HTTPS ou sur <strong>localhost</strong>.</p>
+        </form>
+        <div class="message erreur" id="erreur-cle" role="alert" hidden>{{ icone('alerte') }}<span></span></div>
+      </div>
+
+      <div class="reglage colonne" id="mot-de-passe">
+        <div class="reglage-texte"><h3>Mot de passe</h3></div>
+        <form class="formulaire compact" method="post" action="{{ url_for('auth.changer_mot_de_passe') }}" data-envoi="Enregistrement…">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="text" name="username" value="{{ client.courriel }}" autocomplete="username" hidden>
+          {{ champ('actuel', 'Mot de passe actuel', '', type='password', auto='current-password', max=128) }}
+          <div class="deux">
+            {{ champ('nouveau', 'Nouveau mot de passe', '', type='password', auto='new-password', max=128, aide='Au moins ' ~ mdp_min ~ ' caractères, une lettre et un chiffre.') }}
+            {{ champ('confirmation', 'Confirmer', '', type='password', auto='new-password', max=128) }}
+          </div>
+          <div class="actions"><button type="submit" class="btn btn-discret">Changer le mot de passe</button></div>
+        </form>
+      </div>
+      <p class="note">Déconnexion automatique après {{ inactivite }} minutes d'inactivité. Accès bloqué 15 minutes après 5 erreurs.</p>
+    </section>
+  </div>
+
+  <div class="etroit pile">
+    <section class="bloc" id="interac" aria-labelledby="t-auto">
+      <div class="bloc-tete"><h2 id="t-auto">Dépôt automatique Interac</h2></div>
+      <p class="note">Les virements envoyés à <strong>{{ client.courriel }}</strong> sont déposés tout de suite, sans question de sécurité.</p>
+      <form class="formulaire compact" method="post" action="{{ url_for('autodepot') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="champ">
+          <label for="compte-auto">Déposer dans</label>
+          <select id="compte-auto" name="compte">
+            <option value="">Désactivé</option>
+            {% for c in comptes %}<option value="{{ c.id }}" {% if client.autodepot_compte_id == c.id %}selected{% endif %}>{{ c | libelle }}</option>{% endfor %}
+          </select>
+        </div>
+        <button type="submit" class="btn btn-discret">Enregistrer</button>
+      </form>
+    </section>
+
+    <section class="bloc" id="carte" aria-labelledby="t-carte">
+      <div class="bloc-tete"><h2 id="t-carte">Carte client</h2><span class="statut {{ 'statut-annule' if client.carte_verrouillee else 'statut-depose' }}">{{ 'Verrouillée' if client.carte_verrouillee else 'Active' }}</span></div>
+      <p class="note">Carte {{ client.numero_carte | masque }}. Carte perdue ? Verrouillez-la : les retraits au guichet sont refusés jusqu'au déverrouillage.</p>
+      <form method="post" action="{{ url_for('carte_client') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn {{ 'btn-discret' if client.carte_verrouillee else 'btn-danger-contour' }}">{{ icone('ouvert' if client.carte_verrouillee else 'cadenas') }}{{ 'Déverrouiller' if client.carte_verrouillee else 'Verrouiller la carte' }}</button>
+      </form>
+    </section>
+
+    <section class="bloc" id="activite" aria-labelledby="t-journal">
+      <div class="bloc-tete"><h2 id="t-journal">Activité de connexion</h2></div>
+      <ul class="releve">
+        {% for e in journal %}
+        <li class="journal-ligne">
+          <span class="releve-date"><span>{{ e.date_evt | jour_mois }}</span><span>{{ e.date_evt | heure }}</span></span>
+          <span class="releve-desc"><strong class="{{ 'alerte' if e.evenement in ('mot_de_passe_incorrect', 'code_incorrect', 'acces_bloque', 'face_id_refuse') }}">{{ {'connexion': 'Connexion', 'deconnexion': 'Déconnexion', 'inscription': 'Ouverture de l\'accès', 'mot_de_passe_incorrect': 'Mot de passe incorrect', 'code_incorrect': 'Code incorrect', 'acces_bloque': 'Accès bloqué', 'face_id_refuse': 'Face ID refusé', 'face_id_ajoute': 'Face ID ajouté', 'face_id_retire': 'Face ID retiré', 'deux_etapes_activee': 'Deux étapes activée', 'deux_etapes_desactivee': 'Deux étapes désactivée', 'mot_de_passe_modifie': 'Mot de passe modifié'}.get(e.evenement, e.evenement) }}</strong><span>{{ e.detail }}{{ ', ' if e.detail and e.adresse_ip }}{{ e.adresse_ip }}</span></span>
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
+  </div>
+</div>
+{% endblock %}

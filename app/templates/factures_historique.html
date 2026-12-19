@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icone, nav_factures with context %}
+{% block titre %}Historique des factures{% endblock %}
+
+{% block bandeau %}
+<p class="bandeau-sur">Factures</p>
+<h1 id="titre-page">Historique et paiements prévus</h1>
+<p class="bandeau-sous">Annulez un paiement prévu tant que sa date n'est pas arrivée.</p>
+{% endblock %}
+
+{% block contenu %}
+{{ nav_factures('historique') }}
+<section class="bloc" aria-labelledby="t-hist">
+  <div class="bloc-tete"><h2 id="t-hist">Paiements</h2><a class="lien" href="{{ url_for('factures') }}">Payer une facture</a></div>
+  {% if paiements %}
+  <ul class="releve">
+    {% for p in paiements %}
+    <li class="appareil">
+      <span class="releve-date"><span>{{ p.date_prevue | jour_mois }}</span><span>{{ p.date_prevue.year }}</span></span>
+      <span class="appareil-texte">
+        <strong>{{ p.fournisseur_nom }}</strong>
+        <span>{{ {'type': p.compte_type, 'numero': p.numero, 'surnom': p.surnom} | libelle }} · Conf. {{ p.confirmation }}</span>
+      </span>
+      <span class="compte-solde">{{ p.montant | argent }}<span class="statut statut-{{ p.statut | lower }}">{{ statuts_facture[p.statut] }}</span></span>
+      {% if p.statut == 'PREVU' %}
+      <form method="post" action="{{ url_for('annuler_facture', pid=p.id) }}" data-confirmer="Annuler le paiement de {{ p.montant | argent }} à {{ p.fournisseur_nom }} prévu le {{ p.date_prevue | date_courte }} ?">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-danger-contour btn-petit">Annuler<span class="sr-only"> ce paiement</span></button>
+      </form>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <div class="vide"><p>Aucun paiement de facture pour l'instant.</p></div>
+  {% endif %}
+</section>
+{% endblock %}

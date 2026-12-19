@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icone, nav_virements with context %}
+{% block titre %}Historique Interac{% endblock %}
+
+{% block bandeau %}
+<p class="bandeau-sur">Virements</p>
+<h1 id="titre-page">Historique Interac</h1>
+<p class="bandeau-sous">Virements envoyés, reçus et à déposer. Annulez un virement tant qu'il n'est pas déposé.</p>
+{% endblock %}
+
+{% block contenu %}
+{{ nav_virements('historique') }}
+
+{% if a_deposer %}
+<section class="bloc" aria-labelledby="t-deposer">
+  <div class="bloc-tete"><h2 id="t-deposer">À déposer</h2><span class="note">{{ a_deposer | length }}</span></div>
+  <ul class="releve">
+    {% for v in a_deposer %}
+    <li class="compte-ligne">
+      <a href="{{ url_for('interac_recu', vid=v.id) }}">
+        <span class="compte-icone" aria-hidden="true">{{ icone('interac') }}</span>
+        <span class="compte-nom"><strong>De {{ v.exp_prenom }} {{ v.exp_nom }}</strong><span>Envoyé le {{ v.date_envoi | date_courte }}, à déposer avant le {{ v.date_expiration | date_courte }}</span></span>
+        <span class="compte-solde">{{ v.montant | argent }}</span>
+        {{ icone('chevron', 18, 'chevron') }}
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+<div class="grille">
+  <section class="bloc large" aria-labelledby="t-envoyes">
+    <div class="bloc-tete"><h2 id="t-envoyes">Envoyés</h2></div>
+    {% if envoyes %}
+    <ul class="releve">
+      {% for v in envoyes %}
+      <li class="compte-ligne">
+        <a href="{{ url_for('interac_envoye', vid=v.id) }}">
+          <span class="releve-date"><span>{{ v.date_envoi | jour_mois }}</span><span>{{ v.date_envoi | heure }}</span></span>
+          <span class="compte-nom"><strong>{{ v.destinataire_nom }}</strong><span>{{ v.destinataire_courriel }} · Réf. {{ v.reference }}</span></span>
+          <span class="compte-solde">−{{ v.montant | argent }}<span class="statut statut-{{ v.statut | lower }}">{{ statuts_interac[v.statut] }}</span></span>
+          {{ icone('chevron', 18, 'chevron') }}
+        </a>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <div class="vide"><p>Aucun virement envoyé.</p><a class="btn btn-discret" href="{{ url_for('interac') }}">Envoyer un virement</a></div>
+    {% endif %}
+  </section>
+
+  <section class="bloc etroit" aria-labelledby="t-recus">
+    <div class="bloc-tete"><h2 id="t-recus">Reçus et déposés</h2></div>
+    {% if recus %}
+    <ul class="releve">
+      {% for v in recus %}
+      <li class="releve-ligne">
+        <span class="releve-date"><span>{{ v.date_traitement | jour_mois }}</span><span>{{ v.date_traitement | heure }}</span></span>
+        <span class="releve-desc"><strong>{{ v.exp_prenom }} {{ v.exp_nom }}</strong><span>Réf. {{ v.reference }}</span></span>
+        <span class="releve-montant credit">+{{ v.montant | argent }}</span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="note">Aucun virement reçu pour l'instant. Pour recevoir plus vite, activez le dépôt automatique dans Paramètres.</p>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

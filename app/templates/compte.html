@@ -1,103 +1,178 @@
 {% extends "base.html" %}
-{% from "_macros.html" import ligne_operation, erreur_champ, attrs_champ with context %}
-{% block titre %}{{ compte.titulaire }}{% endblock %}
+{% from "_macros.html" import icone, ligne_mouvement, champ_montant, erreur_champ, attrs_champ with context %}
+{% set credit = c.type == 'CREDIT' %}
+{% set ouvert = c.statut == 'OUVERT' %}
+{% block titre %}{{ c.surnom or c.produit }}{% endblock %}
 
 {% block bandeau %}
-<p class="bandeau-sur"><a href="{{ url_for('liste_comptes') }}">Comptes</a></p>
-<h1 id="titre-page">{{ compte.titulaire }}</h1>
-<p class="bandeau-sous">Compte {{ compte.numero }}, ouvert le {{ compte.date_creation | date_courte }}</p>
+<p class="bandeau-sur"><a href="{{ url_for('accueil') }}">Comptes</a> / {{ produits[c.type].court }}</p>
+<h1 id="titre-page">{{ c.surnom or c.produit }}</h1>
+<p class="bandeau-sous">{% if credit %}Carte {{ c.numero | masque }}{% else %}Compte {{ c.numero }}{% endif %}{% if c.verrouille %} · Verrouillée{% endif %}{% if not ouvert %} · Fermé le {{ c.date_fermeture | date_courte }}{% endif %}</p>
 {% endblock %}
 
 {% block bandeau_droite %}
 <div class="bandeau-chiffre">
-  <span>Solde disponible</span>
-  <strong>{{ compte.solde | argent }}</strong>
+  <span>{{ 'Solde dû' if credit else 'Solde disponible' }}</span>
+  <strong>{{ c.solde | argent }}</strong>
+  {% if credit %}<span>Crédit disponible {{ carte.disponible | argent }}</span>{% endif %}
 </div>
 {% endblock %}
 
 {% block contenu %}
+{% if ouvert %}
+<nav class="raccourcis" aria-label="Opérations sur ce compte">
+  {% if credit %}
+  <a href="{{ url_for('virements', destination=c.id) }}">{{ icone('virer') }}Payer la carte</a>
+  <a href="{{ url_for('factures', source=c.id) }}">{{ icone('facture') }}Payer une facture</a>
+  <a href="#outils">{{ icone('carte') }}Faire un achat (démo)</a>
+  <form method="post" action="{{ url_for('verrou_carte', compte_id=c.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit">{{ icone('ouvert' if c.verrouille else 'cadenas') }}{{ 'Déverrouiller la carte' if c.verrouille else 'Verrouiller la carte' }}</button>
+  </form>
+  {% else %}
+  <a href="{{ url_for('virements', source=c.id) }}">{{ icone('virer') }}Virer</a>
+  <a href="{{ url_for('interac', source=c.id) }}">{{ icone('interac') }}Interac</a>
+  <a href="{{ url_for('factures', source=c.id) }}">{{ icone('facture') }}Payer une facture</a>
+  <a href="{{ url_for('cheques', compte=c.id) }}">{{ icone('cheque') }}Déposer un chèque</a>
+  {% endif %}
+</nav>
+{% endif %}
+
 <div class="grille">
-  <section id="operation" class="bloc etroit" aria-labelledby="t-op">
-    <div class="bloc-tete"><h2 id="t-op">Nouvelle opération</h2></div>
-    <div class="filtres plein" role="group" aria-label="Type d'opération">
-      {% for cle, nom in [('depot', 'Dépôt'), ('retrait', 'Retrait'), ('virement', 'Virement')] %}
-      <a href="{{ url_for('detail_compte', compte_id=compte.id, op=cle, _anchor='operation') }}" {% if op == cle %}aria-current="true"{% endif %}>{{ nom }}</a>
-      {% endfor %}
-    </div>
-
-    <form class="formulaire" method="post" action="{{ url_for('operation', compte_id=compte.id) }}" novalidate>
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <input type="hidden" name="op" value="{{ op }}">
-
-      {% if op == 'virement' %}
-        {% if autres %}
-        <div class="champ">
-          <label for="destination">Vers le compte</label>
-          <select id="destination" name="destination" required{{ attrs_champ('destination') }}>
-            {% for c in autres %}
-            <option value="{{ c.id }}">{{ c.titulaire }} ({{ c.numero }})</option>
-            {% endfor %}
-          </select>
-          {{ erreur_champ('destination') }}
-        </div>
-        {% else %}
-        <p class="vide">Un virement demande au moins un autre compte. <a href="{{ url_for('nouveau_compte') }}">Ouvrir un compte</a></p>
-        {% endif %}
-      {% endif %}
-
-      <div class="champ">
-        <label for="montant">Montant</label>
-        <span class="champ-montant">
-          <input id="montant" type="text" name="montant" inputmode="decimal" placeholder="0,00" required autocomplete="off"{{ attrs_champ('montant', aide=True) }}>
-          <span aria-hidden="true">$</span>
-        </span>
-        {{ erreur_champ('montant') }}
-        <span class="aide" id="aide-montant">
-          {% if op == 'depot' %}Montant supérieur à 0.
-          {% elif op == 'retrait' %}Au plus {{ compte.solde | argent }}, le solde disponible.
-          {% else %}Le débit et le crédit sont faits ensemble, ou pas du tout.{% endif %}
-        </span>
-      </div>
-
-      <button type="submit" class="btn btn-primaire btn-plein" {% if op == 'virement' and not autres %}disabled{% endif %}>
-        {% if op == 'depot' %}Déposer{% elif op == 'retrait' %}Retirer{% else %}Faire le virement{% endif %}
-      </button>
-    </form>
-  </section>
-
-  <section class="bloc large" aria-labelledby="t-hist">
+  <section class="bloc large" aria-labelledby="t-releve">
     <div class="bloc-tete">
-      <h2 id="t-hist">Historique</h2>
-      <span class="note">{{ historique | length }} opération{{ 's' if historique | length > 1 }}</span>
+      <h2 id="t-releve">Opérations</h2>
+      <a class="lien lien-icone" href="{{ url_for('detail_compte', compte_id=c.id, format='csv', **f) }}">{{ icone('telecharger', 16) }}Exporter (CSV)</a>
     </div>
-    {% if historique %}
-      <div class="colonnes avec-solde" aria-hidden="true"><span>Date</span><span>Description</span><span>Montant</span><span>Solde</span></div>
-      <ul class="releve">
-        {% for o in historique %}{{ ligne_operation(o, avec_solde=true) }}{% endfor %}
-      </ul>
+    <form class="filtres-releve" method="get" action="{{ url_for('detail_compte', compte_id=c.id) }}" role="search">
+      <div class="champ champ-q">
+        <label for="q">Rechercher</label>
+        <input id="q" name="q" type="search" value="{{ f.q }}" placeholder="Description, référence ou montant" maxlength="60">
+      </div>
+      <div class="champ"><label for="du">Du</label><input id="du" name="du" type="date" value="{{ f.du }}"></div>
+      <div class="champ"><label for="au">Au</label><input id="au" name="au" type="date" value="{{ f.au }}"></div>
+      <div class="champ">
+        <label for="sens">Type</label>
+        <select id="sens" name="sens">
+          <option value="">Toutes</option>
+          <option value="C" {% if f.sens == 'C' %}selected{% endif %}>{{ 'Paiements et crédits' if credit else 'Entrées' }}</option>
+          <option value="D" {% if f.sens == 'D' %}selected{% endif %}>{{ 'Achats' if credit else 'Sorties' }}</option>
+        </select>
+      </div>
+      <div class="actions">
+        <button type="submit" class="btn btn-primaire">Filtrer</button>
+        {% if filtre %}<a class="btn btn-discret" href="{{ url_for('detail_compte', compte_id=c.id) }}">Effacer</a>{% endif %}
+      </div>
+    </form>
+
+    {% if ops %}
+    <div class="colonnes avec-solde" aria-hidden="true"><span>Date</span><span>Description</span><span>Montant</span><span>{{ 'Solde dû' if credit else 'Solde' }}</span></div>
+    <ul class="releve">{% for m in ops %}{{ ligne_mouvement(m, avec_solde=true) }}{% endfor %}</ul>
+    <p class="note">{{ ops | length }} opération{{ 's' if ops | length > 1 }}{{ ' trouvée' ~ ('s' if ops | length > 1) if filtre }}.</p>
     {% else %}
-      <p class="vide">Aucune opération sur ce compte. Commencez par un dépôt.</p>
+    <div class="vide">
+      {% if filtre %}
+      <p>Aucune opération ne correspond à ces critères. Essayez une période plus large ou un autre mot.</p>
+      <a class="btn btn-discret" href="{{ url_for('detail_compte', compte_id=c.id) }}">Voir toutes les opérations</a>
+      {% else %}
+      <p>Aucune opération pour l'instant.</p>
+      {% endif %}
+    </div>
     {% endif %}
   </section>
+
+  <div class="etroit pile">
+    <section class="bloc" aria-labelledby="t-details">
+      <div class="bloc-tete"><h2 id="t-details">{{ 'La carte' if credit else 'Le compte' }}</h2></div>
+      {% if credit %}
+      <div class="carte-visuelle {{ 'verrouillee' if c.verrouille }}" aria-hidden="true">
+        <span class="carte-marque">MiniBanque</span>
+        <span class="carte-puce"></span>
+        <span class="carte-numero">•••• •••• •••• {{ c.numero[-4:] }}</span>
+        <span class="carte-nom">{{ client.prenom }} {{ client.nom }}</span>
+        {% if c.verrouille %}<span class="carte-verrou">{{ icone('cadenas', 16) }} Verrouillée</span>{% endif %}
+      </div>
+      <dl class="details">
+        <div><dt>Limite de crédit</dt><dd>{{ c.limite_credit | argent }}</dd></div>
+        <div><dt>Crédit disponible</dt><dd>{{ carte.disponible | argent }}</dd></div>
+        <div><dt>Paiement minimum</dt><dd>{{ carte.minimum | argent }}</dd></div>
+        <div><dt>Date d'échéance</dt><dd>{{ carte.echeance | date_longue }}</dd></div>
+        <div><dt>Taux d'intérêt</dt><dd>{{ ('%.2f' % c.taux) | replace('.', ',') }} %</dd></div>
+        <div><dt>État</dt><dd>{{ 'Verrouillée' if c.verrouille else 'Active' }}</dd></div>
+      </dl>
+      {% else %}
+      <dl class="details">
+        <div><dt>Produit</dt><dd>{{ c.produit }}</dd></div>
+        <div><dt>Transit</dt><dd>{{ c.numero.split('-')[0] }}</dd></div>
+        <div><dt>Institution</dt><dd>999</dd></div>
+        <div><dt>Compte</dt><dd>{{ c.numero.split('-')[1] }}</dd></div>
+        {% if c.taux %}<div><dt>Taux d'intérêt</dt><dd>{{ ('%.2f' % c.taux) | replace('.', ',') }} %</dd></div>{% endif %}
+        <div><dt>Ouvert le</dt><dd>{{ c.date_ouverture | date_courte }}</dd></div>
+      </dl>
+      <p class="note">Ces numéros servent au dépôt direct de votre paie.</p>
+      {% endif %}
+
+      {% if ouvert %}
+      <form class="formulaire compact" method="post" action="{{ url_for('renommer', compte_id=c.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="champ">
+          <label for="surnom">Surnom {{ 'de la carte' if credit else 'du compte' }}</label>
+          <div class="ligne-champ">
+            <input id="surnom" name="surnom" type="text" maxlength="40" value="{{ c.surnom }}" placeholder="Par exemple : Voyage au Japon"{{ attrs_champ('surnom') }}>
+            <button type="submit" class="btn btn-discret">Enregistrer</button>
+          </div>
+          {{ erreur_champ('surnom') }}
+        </div>
+      </form>
+      {% endif %}
+    </section>
+
+    {% if ouvert %}
+    <section class="bloc" id="outils" aria-labelledby="t-outils">
+      <div class="bloc-tete"><h2 id="t-outils">Outils de démonstration</h2></div>
+      {% if credit %}
+      <p class="note">Simule un achat avec la carte chez un commerçant, pour voir le solde dû et le crédit disponible changer.</p>
+      <form class="formulaire compact" method="post" action="{{ url_for('achat', compte_id=c.id) }}" data-envoi="Autorisation…">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="champ">
+          <label for="marchand">Commerçant</label>
+          <select id="marchand" name="marchand">{% for m in marchands %}<option>{{ m }}</option>{% endfor %}</select>
+        </div>
+        {{ champ_montant('') }}
+        <button type="submit" class="btn btn-discret">Simuler l'achat</button>
+      </form>
+      {% else %}
+      <p class="note">Simule un retrait d'argent comptant au guichet automatique avec la carte client (billets de 20 $, 1 000 $ au plus).</p>
+      <form class="formulaire compact" method="post" action="{{ url_for('retrait', compte_id=c.id) }}" data-envoi="Retrait…">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {{ champ_montant('', 'Montant du retrait') }}
+        <button type="submit" class="btn btn-discret">Simuler le retrait</button>
+      </form>
+      {% endif %}
+    </section>
+
+    <section class="fermeture">
+      <div>
+        <h2>Fermer {{ 'cette carte' if credit else 'ce compte' }}</h2>
+        <p>{{ 'Le solde dû doit être payé.' if credit else 'Le solde doit être de 0,00 $.' }}</p>
+      </div>
+      <a class="btn btn-danger-contour" href="{{ url_for('detail_compte', compte_id=c.id, fermer=1) }}">Fermer</a>
+    </section>
+    {% endif %}
+  </div>
 </div>
 
-<section class="fermeture" aria-labelledby="t-fermer">
-  <div>
-    <h2 id="t-fermer">Supprimer ce compte</h2>
-    <p>Le compte et tout son historique seront effacés définitivement.</p>
-  </div>
-  <a class="btn btn-danger-contour" href="{{ url_for('detail_compte', compte_id=compte.id, op=op, supprimer=1) }}">Supprimer le compte</a>
-</section>
-
-{% if confirmer_suppression %}
+{% if fermer and ouvert %}
 <div class="voile">
   <div class="dialogue" role="alertdialog" aria-modal="true" aria-labelledby="t-dlg" aria-describedby="d-dlg">
-    <h2 id="t-dlg">Supprimer le compte {{ compte.numero }} ?</h2>
-    <p id="d-dlg">Le compte de {{ compte.titulaire }}, avec un solde de {{ compte.solde | argent }}, et ses {{ historique | length }} opérations seront effacés. Cette action est irréversible.</p>
-    <form class="dialogue-actions" method="post" action="{{ url_for('supprimer', compte_id=compte.id) }}">
+    <h2 id="t-dlg">Fermer {{ c | libelle }} ?</h2>
+    <p id="d-dlg">{% if c.solde != 0 %}Ce produit a encore un solde de {{ c.solde | argent }} : {{ 'payez-le' if credit else 'virez-le vers un autre compte' }} avant de le fermer.{% else %}Vous ne pourrez plus l'utiliser. L'historique restera dans la recherche.{% endif %}</p>
+    <form class="dialogue-actions" method="post" action="{{ url_for('fermer', compte_id=c.id) }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <a class="btn btn-discret" href="{{ url_for('detail_compte', compte_id=compte.id, op=op) }}" autofocus>Annuler</a>
-      <button type="submit" class="btn btn-danger">Supprimer le compte</button>
+      <a class="btn btn-discret" href="{{ url_for('detail_compte', compte_id=c.id) }}" autofocus>Annuler</a>
+      {% if c.solde == 0 %}<button type="submit" class="btn btn-danger">Fermer définitivement</button>
+      {% elif not credit %}<a class="btn btn-primaire" href="{{ url_for('virements', source=c.id, montant=c.solde) }}">Virer le solde</a>
+      {% else %}<a class="btn btn-primaire" href="{{ url_for('virements', destination=c.id, montant=c.solde) }}">Payer la carte</a>{% endif %}
     </form>
   </div>
 </div>

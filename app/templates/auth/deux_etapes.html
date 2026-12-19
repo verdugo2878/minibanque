@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% from "_macros.html" import erreur_champ, attrs_champ with context %}
+{% block titre %}Validation en deux étapes{% endblock %}
+
+{% block bandeau %}
+<p class="bandeau-sur"><a href="{{ url_for('parametres') }}">Paramètres</a> / Sécurité</p>
+<h1 id="titre-page">Activer la validation en deux étapes</h1>
+<p class="bandeau-sous">Facultatif : un code vous sera demandé après le mot de passe.</p>
+{% endblock %}
+
+{% block contenu %}
+<div class="colonne-etroite">
+<ol class="etapes-config">
+  <li class="bloc">
+    <div class="bloc-tete"><h2><span class="numero" aria-hidden="true">1</span>Installez une application</h2></div>
+    <p class="note">Google Authenticator, Microsoft Authenticator ou Authy, gratuites sur l'App Store et Google Play.</p>
+  </li>
+  <li class="bloc">
+    <div class="bloc-tete"><h2><span class="numero" aria-hidden="true">2</span>Scannez ce code QR</h2></div>
+    <div class="qr">{{ qr }}</div>
+    <details class="cle-manuelle">
+      <summary>Impossible de scanner ? Saisir la clé à la main</summary>
+      <p class="note">Choisissez « Saisir une clé de configuration », compte : <strong>MiniBanque</strong>, type : basé sur l'heure.</p>
+      <p class="secret"><span class="sr-only">Clé : </span><code>{{ secret_groupes }}</code></p>
+    </details>
+  </li>
+  <li class="bloc">
+    <div class="bloc-tete"><h2><span class="numero" aria-hidden="true">3</span>Saisissez le code affiché</h2></div>
+    <form class="formulaire" method="post" action="{{ url_for('auth.activer_deux_etapes') }}" data-envoi="Activation…">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="champ">
+        <label for="code">Code à 6 chiffres</label>
+        <input id="code" class="champ-code" name="code" type="text" inputmode="numeric" pattern="[0-9 ]{6,7}" maxlength="7"
+               autocomplete="one-time-code" required{{ attrs_champ('code') }}>
+        {{ erreur_champ('code') }}
+      </div>
+      <div class="actions">
+        <button type="submit" class="btn btn-primaire">Activer</button>
+        <a class="btn btn-discret" href="{{ url_for('parametres') }}#securite">Annuler</a>
+      </div>
+    </form>
+  </li>
+</ol>
+</div>
+{% endblock %}

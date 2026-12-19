@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icone, choix_compte, champ_montant, champ, etapes, nav_factures, erreur_champ, attrs_champ with context %}
+{% block titre %}Payer une facture{% endblock %}
+
+{% block bandeau %}
+<p class="bandeau-sur">Factures</p>
+<h1 id="titre-page">Payer une facture</h1>
+<p class="bandeau-sous">Payez maintenant ou prévoyez le paiement à une date future.</p>
+{% endblock %}
+
+{% block contenu %}
+{{ nav_factures('payer') }}
+<div class="colonne-etroite">
+  {{ etapes(1) }}
+  {% if not beneficiaires %}
+  <section class="bloc" aria-labelledby="t-premier">
+    <div class="bloc-tete"><h2 id="t-premier">Ajoutez d'abord un fournisseur</h2></div>
+    <p class="note">Hydro-Québec, Vidéotron, Bell, votre ville, l'UQAC… Le numéro de compte est inscrit sur votre facture.</p>
+    <a class="btn btn-primaire" href="{{ url_for('fournisseurs') }}">{{ icone('plus') }}Ajouter un fournisseur</a>
+  </section>
+  {% else %}
+  <form class="formulaire" method="post" action="{{ url_for('factures') }}" data-envoi="Vérification…" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="etape" value="verifier">
+    <div class="champ">
+      <label for="beneficiaire">Fournisseur</label>
+      <select id="beneficiaire" name="beneficiaire" required{{ attrs_champ('beneficiaire') }}>
+        <option value="">Choisissez le fournisseur</option>
+        {% for b in beneficiaires %}<option value="{{ b.id }}" {% if (form.beneficiaire | string) == (b.id | string) %}selected{% endif %}>{{ b.nom }}{{ ' (' ~ b.surnom ~ ')' if b.surnom }} · ••••{{ b.numero_reference[-4:] }}</option>{% endfor %}
+      </select>
+      {{ erreur_champ('beneficiaire') }}
+      <a class="lien" href="{{ url_for('fournisseurs') }}">Ajouter un fournisseur</a>
+    </div>
+    {{ choix_compte('source', 'Payer avec', comptes, form.source) }}
+    {{ champ_montant(form.montant) }}
+    {{ champ('date', 'Date du paiement', form.date or date_jour, type='date', aide="Aujourd'hui ou une date future (un an au plus).", extra='min="' ~ date_jour ~ '" max="' ~ date_max ~ '"') }}
+    <button type="submit" class="btn btn-primaire btn-plein">Continuer</button>
+  </form>
+  {% endif %}
+</div>
+{% endblock %}

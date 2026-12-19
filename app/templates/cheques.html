@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icone, choix_compte, champ_montant, champ, etapes, erreur_champ, attrs_champ with context %}
+{% block titre %}Dépôt de chèque{% endblock %}
+
+{% block bandeau %}
+<p class="bandeau-sur">Dépôt mobile</p>
+<h1 id="titre-page">Déposer un chèque</h1>
+<p class="bandeau-sous">Photographiez le recto et le verso : pas besoin d'aller au guichet.</p>
+{% endblock %}
+
+{% block contenu %}
+<div class="grille">
+  <div class="large">
+    {{ etapes(1) }}
+    {% if not comptes %}
+    <div class="vide"><p>Il faut un compte chèques ou épargne pour déposer un chèque.</p><a class="btn btn-primaire" href="{{ url_for('ouvrir') }}">Ouvrir un compte</a></div>
+    {% else %}
+    <form class="formulaire" method="post" action="{{ url_for('cheques') }}" enctype="multipart/form-data" data-envoi="Vérification…" novalidate>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="etape" value="verifier">
+      {{ choix_compte('compte', 'Déposer dans', comptes, form.compte) }}
+      {{ champ_montant(form.montant, aide="Au plus " ~ (maximum | argent) ~ " par chèque, comme écrit sur le chèque.") }}
+      <div class="deux">
+        {{ champ('emetteur', 'Émis par', form.emetteur, max=80, aide="Nom imprimé sur le chèque.") }}
+        {{ champ('numero', 'Numéro du chèque', form.numero, max=8, aide="En haut à droite.", extra='inputmode="numeric"') }}
+      </div>
+      {{ champ('date_cheque', 'Date du chèque', form.date_cheque, type='date', aide="Ni postdaté, ni de plus de 6 mois.", extra='max="' ~ date_jour ~ '"') }}
+      <div class="deux">
+        <div class="champ">
+          <label for="recto">Photo du recto</label>
+          <input id="recto" class="champ-fichier" name="recto" type="file" accept="image/*" capture="environment" required{{ attrs_champ('recto') }}>
+          {{ erreur_champ('recto') }}
+        </div>
+        <div class="champ">
+          <label for="verso">Photo du verso (endossé)</label>
+          <input id="verso" class="champ-fichier" name="verso" type="file" accept="image/*" capture="environment" required{{ attrs_champ('verso') }}>
+          {{ erreur_champ('verso') }}
+        </div>
+      </div>
+      <p class="aide">Signez le verso et écrivez « Dépôt mobile MiniBanque ». Les photos servent à la vérification puis ne sont pas conservées (prototype).</p>
+      <button type="submit" class="btn btn-primaire btn-plein">Continuer</button>
+    </form>
+    {% endif %}
+  </div>
+
+  <section class="bloc etroit" aria-labelledby="t-depots">
+    <div class="bloc-tete"><h2 id="t-depots">Derniers dépôts</h2></div>
+    {% if depots %}
+    <ul class="releve">
+      {% for d in depots %}
+      <li class="releve-ligne">
+        <span class="releve-date"><span>{{ d.date_depot | jour_mois }}</span><span>{{ d.date_depot | heure }}</span></span>
+        <span class="releve-desc"><strong>{{ d.emetteur }}</strong><span>Chèque n° {{ d.numero_cheque }} · {{ {'type': d.compte_type, 'numero': d.compte_numero, 'surnom': d.surnom} | libelle }}</span></span>
+        <span class="releve-montant credit">+{{ d.montant | argent }}</span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="note">Aucun chèque déposé.</p>
+    {% endif %}
+    <ul class="garanties">
+      <li>{{ icone('bouclier') }}<span>Un chèque ne peut être déposé qu'une fois : le même numéro du même émetteur est refusé.</span></li>
+      <li>{{ icone('horloge') }}<span>Gardez le chèque papier 30 jours, puis détruisez-le.</span></li>
+    </ul>
+  </section>
+</div>
+{% endblock %}

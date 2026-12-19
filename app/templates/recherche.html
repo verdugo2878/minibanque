@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icone, ligne_mouvement with context %}
+{% block titre %}Rechercher une opération{% endblock %}
+
+{% block bandeau %}
+<p class="bandeau-sur">Recherche</p>
+<h1 id="titre-page">Rechercher une opération</h1>
+<p class="bandeau-sous">Dans tous vos comptes et cartes, y compris les comptes fermés.</p>
+{% endblock %}
+
+{% block contenu %}
+<form class="filtres-releve large-filtres" method="get" action="{{ url_for('recherche') }}" role="search">
+  <div class="champ champ-q">
+    <label for="q-page">Mot-clé, référence ou montant</label>
+    <input id="q-page" name="q" type="search" value="{{ f.q }}" maxlength="60" placeholder="Par exemple : Hydro, Interac, 92,15">
+  </div>
+  <div class="champ">
+    <label for="compte">Compte</label>
+    <select id="compte" name="compte">
+      <option value="">Tous</option>
+      {% for c in comptes %}<option value="{{ c.id }}" {% if f.compte == (c.id | string) %}selected{% endif %}>{{ c | libelle }}{{ ' (fermé)' if c.statut == 'FERME' }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="champ"><label for="du">Du</label><input id="du" name="du" type="date" value="{{ f.du }}"></div>
+  <div class="champ"><label for="au">Au</label><input id="au" name="au" type="date" value="{{ f.au }}"></div>
+  <div class="champ"><label for="min">Montant min.</label><input id="min" name="min" type="text" inputmode="decimal" value="{{ f.min }}" placeholder="0,00"></div>
+  <div class="champ"><label for="max">Montant max.</label><input id="max" name="max" type="text" inputmode="decimal" value="{{ f.max }}" placeholder="0,00"></div>
+  <div class="champ">
+    <label for="sens">Type</label>
+    <select id="sens" name="sens">
+      <option value="">Toutes</option>
+      <option value="C" {% if f.sens == 'C' %}selected{% endif %}>Entrées et paiements reçus</option>
+      <option value="D" {% if f.sens == 'D' %}selected{% endif %}>Sorties et achats</option>
+    </select>
+  </div>
+  <div class="actions">
+    <button type="submit" class="btn btn-primaire">{{ icone('recherche', 18) }}Rechercher</button>
+    {% if lance %}<a class="btn btn-discret" href="{{ url_for('recherche') }}">Effacer</a>{% endif %}
+  </div>
+</form>
+
+{% for e in erreurs %}<div class="message erreur" role="alert">{{ icone('alerte') }}<span>{{ e }}</span></div>{% endfor %}
+
+<section class="bloc" aria-labelledby="t-resultats" aria-live="polite">
+  <div class="bloc-tete">
+    <h2 id="t-resultats">{% if lance %}{{ ops | length }} résultat{{ 's' if ops | length > 1 }}{% else %}Résultats{% endif %}</h2>
+    {% if ops %}<a class="lien lien-icone" href="{{ url_for('recherche', format='csv', **f) }}">{{ icone('telecharger', 16) }}Exporter (CSV)</a>{% endif %}
+  </div>
+  {% if ops %}
+  <ul class="releve">{% for m in ops %}{{ ligne_mouvement(m, avec_compte=true) }}{% endfor %}</ul>
+  {% elif lance %}
+  <div class="vide">
+    <p>Aucune opération ne correspond. Essayez un mot plus court (par exemple « Hydro »), une période plus large, ou retirez le filtre de montant.</p>
+  </div>
+  {% else %}
+  <p class="note">Saisissez un mot, une période ou un montant pour lancer la recherche.</p>
+  {% endif %}
+</section>
+{% endblock %}

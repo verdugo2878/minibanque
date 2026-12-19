@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icone, champ, nav_factures, erreur_champ, attrs_champ with context %}
+{% block titre %}Mes fournisseurs{% endblock %}
+
+{% block bandeau %}
+<p class="bandeau-sur">Factures</p>
+<h1 id="titre-page">Mes fournisseurs</h1>
+<p class="bandeau-sous">Les entreprises et organismes que vous payez.</p>
+{% endblock %}
+
+{% block contenu %}
+{{ nav_factures('fournisseurs') }}
+<div class="grille">
+  <section class="bloc large" aria-labelledby="t-liste">
+    <div class="bloc-tete"><h2 id="t-liste">Fournisseurs ajoutés</h2><span class="note">{{ beneficiaires | length }}</span></div>
+    {% if beneficiaires %}
+    <ul class="releve">
+      {% for b in beneficiaires %}
+      <li class="appareil">
+        <span class="compte-icone" aria-hidden="true">{{ icone('facture') }}</span>
+        <span class="appareil-texte"><strong>{{ b.nom }}{{ ' (' ~ b.surnom ~ ')' if b.surnom }}</strong><span>{{ b.categorie }} · Compte {{ b.numero_reference }}</span></span>
+        <a class="btn btn-discret btn-petit" href="{{ url_for('factures', beneficiaire=b.id) }}">Payer<span class="sr-only"> {{ b.nom }}</span></a>
+        <form method="post" action="{{ url_for('supprimer_fournisseur', bid=b.id) }}" data-confirmer="Retirer {{ b.nom }} de vos fournisseurs ?">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="btn btn-danger-contour btn-petit" aria-label="Retirer {{ b.nom }}">{{ icone('corbeille', 18) }}</button>
+        </form>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <div class="vide"><p>Aucun fournisseur pour l'instant.</p></div>
+    {% endif %}
+  </section>
+
+  <section class="bloc etroit" aria-labelledby="t-ajout">
+    <div class="bloc-tete"><h2 id="t-ajout">Ajouter un fournisseur</h2></div>
+    <form class="formulaire" method="post" action="{{ url_for('fournisseurs') }}" data-envoi="Ajout…" novalidate>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="champ">
+        <label for="fournisseur">Fournisseur</label>
+        <select id="fournisseur" name="fournisseur" required{{ attrs_champ('fournisseur') }}>
+          <option value="">Choisissez dans la liste</option>
+          {% for cat in catalogue.values() | map(attribute=1) | unique %}
+          <optgroup label="{{ cat }}">
+            {% for code, (nom, categorie) in catalogue.items() if categorie == cat %}<option value="{{ code }}" {% if form.fournisseur == code %}selected{% endif %}>{{ nom }}</option>{% endfor %}
+          </optgroup>
+          {% endfor %}
+        </select>
+        {{ erreur_champ('fournisseur') }}
+      </div>
+      {{ champ('reference', 'Numéro de compte du fournisseur', form.reference, max=30, aide="Inscrit sur votre facture, par exemple 2990 0441 7781.") }}
+      {{ champ('surnom', 'Surnom', form.surnom, max=40, requis=false, aide="Par exemple : Chalet.") }}
+      <div class="actions">
+        <button type="submit" name="suite" value="payer" class="btn btn-primaire">Ajouter et payer</button>
+        <button type="submit" name="suite" value="liste" class="btn btn-discret">Ajouter</button>
+      </div>
+    </form>
+  </section>
+</div>
+{% endblock %}

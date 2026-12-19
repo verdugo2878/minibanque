@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icone, choix_compte, erreur_champ, attrs_champ with context %}
+{% block titre %}Déposer un virement Interac{% endblock %}
+
+{% block bandeau %}
+<p class="bandeau-sur"><a href="{{ url_for('historique_interac') }}">Virements Interac</a> / À déposer</p>
+<h1 id="titre-page">{{ v.exp_prenom }} {{ v.exp_nom }} vous a envoyé de l'argent</h1>
+<p class="bandeau-sous">À déposer avant le {{ v.date_expiration | date_longue }}</p>
+{% endblock %}
+
+{% block bandeau_droite %}
+<div class="bandeau-chiffre"><span>Montant</span><strong>{{ v.montant | argent }}</strong></div>
+{% endblock %}
+
+{% block contenu %}
+<div class="colonne-etroite">
+  {% if v.statut != 'EN_ATTENTE' %}
+  <div class="vide"><p>Ce virement n'est plus disponible ({{ statuts_interac[v.statut] | lower }}).</p></div>
+  {% else %}
+  <section class="bloc" aria-labelledby="t-depot">
+    <div class="bloc-tete"><h2 id="t-depot">Déposer le virement</h2></div>
+    {% if v.message %}<blockquote class="citation">« {{ v.message }} »<span>{{ v.exp_prenom }}</span></blockquote>{% endif %}
+    <form class="formulaire" method="post" action="{{ url_for('interac_recu', vid=v.id) }}" data-envoi="Dépôt…" novalidate>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="champ">
+        <label for="reponse">{{ v.question }}</label>
+        <input id="reponse" name="reponse" type="text" maxlength="25" autocomplete="off" required{{ attrs_champ('reponse', True) }}>
+        {{ erreur_champ('reponse') }}
+        <span class="aide" id="aide-reponse">Réponse à la question de sécurité choisie par l'expéditeur. Majuscules et minuscules sans importance. {{ 3 - v.tentatives }} essai{{ 's' if 3 - v.tentatives > 1 }} restant{{ 's' if 3 - v.tentatives > 1 }}.</span>
+      </div>
+      {{ choix_compte('compte', 'Déposer dans', comptes, comptes[0].id if comptes) }}
+      <button type="submit" class="btn btn-primaire btn-plein">Déposer {{ v.montant | argent }}</button>
+    </form>
+  </section>
+
+  <section class="fermeture">
+    <div><h2>Vous ne connaissez pas l'expéditeur ?</h2><p>Refusez le virement : l'argent lui sera retourné.</p></div>
+    <form method="post" action="{{ url_for('interac_recu', vid=v.id) }}" data-confirmer="Refuser ce virement ? L'argent retournera à l'expéditeur.">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit" name="action" value="refuser" class="btn btn-danger-contour">Refuser</button>
+    </form>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

@@ -52,8 +52,16 @@
     bouton.innerHTML = bouton.dataset.avant;
   }
   document.querySelectorAll("form[data-envoi]").forEach(function (form) {
-    form.addEventListener("submit", function () {
-      if (form.checkValidity()) occuper(form.querySelector('[type="submit"]'), form.getAttribute("data-envoi"));
+    form.addEventListener("submit", function (e) {
+      if (!form.noValidate && !form.checkValidity()) return;
+      var bouton = e.submitter || form.querySelector('[type="submit"]');
+      // Un bouton désactivé n'envoie pas son name=value (ex. etape=confirmer) : on le recopie.
+      if (bouton && bouton.name) {
+        var cache = document.createElement("input");
+        cache.type = "hidden"; cache.name = bouton.name; cache.value = bouton.value;
+        form.appendChild(cache);
+      }
+      occuper(bouton, form.getAttribute("data-envoi"));
     });
   });
   // Retour arrière du navigateur : les boutons redeviennent utilisables.

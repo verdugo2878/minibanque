@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icone with context %}
+{% block titre %}Plus{% endblock %}
+
+{% block bandeau %}
+<h1 id="titre-page">Plus</h1>
+<p class="bandeau-sous">{{ client.prenom }} {{ client.nom }} · {{ client.courriel }}</p>
+{% endblock %}
+
+{% block contenu %}
+<ul class="releve menu-plus">
+  {% for url, ico, nom, detail in [
+      (url_for('recherche'), 'recherche', 'Rechercher une opération', 'Dans tous vos comptes'),
+      (url_for('ouvrir'), 'plus', 'Ouvrir un compte', 'Chèques, épargne ou carte de crédit'),
+      (url_for('historique_interac'), 'interac', 'Historique Interac', 'Envoyés, reçus, à déposer'),
+      (url_for('destinataires'), 'personne', 'Destinataires Interac', 'Ajouter ou retirer'),
+      (url_for('fournisseurs'), 'facture', 'Mes fournisseurs', 'Hydro-Québec, Vidéotron…'),
+      (url_for('historique_factures'), 'horloge', 'Paiements prévus', 'Historique des factures'),
+      (url_for('parametres'), 'reglages', 'Profil et paramètres', 'Sécurité, Face ID, dépôt automatique')] %}
+  <li class="compte-ligne">
+    <a href="{{ url }}">
+      <span class="compte-icone" aria-hidden="true">{{ icone(ico) }}</span>
+      <span class="compte-nom"><strong>{{ nom }}</strong><span>{{ detail }}</span></span>
+      {{ icone('chevron', 18, 'chevron') }}
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+<form method="post" action="{{ url_for('auth.deconnexion') }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <button type="submit" class="btn btn-discret btn-plein">{{ icone('sortie') }}Se déconnecter</button>
+</form>
+{% endblock %}

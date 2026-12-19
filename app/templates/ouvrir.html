@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icone, choix_compte, champ_montant, champ, erreur_champ, attrs_champ with context %}
+{% block titre %}Ouvrir un compte{% endblock %}
+
+{% block bandeau %}
+<p class="bandeau-sur">Produits</p>
+<h1 id="titre-page">Ouvrir un compte</h1>
+<p class="bandeau-sous">Compte chèques, compte d'épargne ou carte de crédit, ouverts en quelques secondes.</p>
+{% endblock %}
+
+{% block contenu %}
+<form class="formulaire" method="post" action="{{ url_for('ouvrir') }}" data-envoi="Ouverture…" novalidate>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <fieldset class="produits">
+    <legend class="sr-only">Produit à ouvrir</legend>
+    {% for type, p in produits.items() %}
+    {% set nb = comptes | selectattr('type', 'equalto', type) | list | length %}
+    <label class="produit">
+      <input type="radio" name="type" value="{{ type }}" {% if form.type == type %}checked{% endif %} required{{ attrs_champ('type') }}>
+      <span class="produit-icone" aria-hidden="true">{{ icone('carte' if type == 'CREDIT' else 'compte', 26) }}</span>
+      <span class="produit-nom">{{ p.nom }}</span>
+      <span class="produit-accroche">{{ p.accroche }}</span>
+      <ul class="produit-avantages">{% for a in p.avantages %}<li>{{ a }}</li>{% endfor %}</ul>
+      <span class="produit-compte">{{ nb }} sur {{ max_comptes[type] }} ouvert{{ 's' if nb > 1 }}</span>
+    </label>
+    {% endfor %}
+  </fieldset>
+  {{ erreur_champ('type') }}
+
+  <div class="grille">
+    <section class="bloc large" aria-labelledby="t-options">
+      <div class="bloc-tete"><h2 id="t-options">Options</h2></div>
+      {{ champ('surnom', 'Surnom', form.surnom, max=40, requis=false, aide="Par exemple : Voyage, Épargne études, Dépenses courantes.") }}
+
+      <div class="option-credit">
+        <fieldset class="groupe-simple">
+          <legend>Limite de crédit (carte de crédit)</legend>
+          <div class="couleurs-liste">
+            {% for l in limites %}
+            <label class="couleur"><input type="radio" name="limite" value="{{ l }}" {% if form.limite == (l | string) %}checked{% endif %}><span>{{ l | argent }}</span></label>
+            {% endfor %}
+          </div>
+          {{ erreur_champ('limite') }}
+          <p class="aide">Réservée aux 18 ans et plus ayant un compte chèques MiniBanque. Approbation immédiate (prototype).</p>
+        </fieldset>
+      </div>
+
+      <div class="option-depot">
+        <fieldset class="groupe-simple">
+          <legend>Dépôt d'ouverture <span class="requis">(facultatif, compte chèques ou épargne)</span></legend>
+          {{ choix_compte('source', 'Depuis', comptes | rejectattr('type', 'equalto', 'CREDIT') | list, form.source) }}
+          {{ champ_montant(form.depot, 'Montant', 'depot') }}
+        </fieldset>
+      </div>
+      <button type="submit" class="btn btn-primaire btn-plein">Ouvrir</button>
+    </section>
+
+    <aside class="bloc etroit" aria-labelledby="t-info">
+      <div class="bloc-tete"><h2 id="t-info">Bon à savoir</h2></div>
+      <ul class="puces">
+        <li>Jusqu'à 3 comptes chèques, 3 comptes d'épargne et 2 cartes de crédit en ligne.</li>
+        <li>Le taux d'intérêt est indiqué à titre d'information : le versement des intérêts n'est pas simulé dans ce prototype.</li>
+        <li>Un compte se ferme en ligne quand son solde est à 0 $.</li>
+      </ul>
+    </aside>
+  </div>
+</form>
+{% endblock %}

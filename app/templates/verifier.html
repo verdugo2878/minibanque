@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icone, etapes with context %}
+{% block titre %}Vérification{% endblock %}
+
+{% block bandeau %}
+<p class="bandeau-sur">Étape 2 sur 3</p>
+<h1 id="titre-page">Vérifiez avant de confirmer</h1>
+<p class="bandeau-sous">{{ titre }} : rien n'est encore fait.</p>
+{% endblock %}
+
+{% block contenu %}
+<div class="colonne-etroite">
+  {{ etapes(2) }}
+  <section class="bloc" aria-labelledby="t-resume">
+    <div class="bloc-tete"><h2 id="t-resume">{{ titre }}</h2></div>
+    <dl class="details grands">
+      {% for nom, valeur in lignes %}<div><dt>{{ nom }}</dt><dd>{{ valeur }}</dd></div>{% endfor %}
+    </dl>
+    {% if note %}<p class="note encadre">{{ note }}</p>{% endif %}
+    <form class="actions actions-pile" method="post" action="{{ retour }}" data-envoi="Traitement…">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="jeton" value="{{ jeton }}">
+      <button type="submit" name="etape" value="confirmer" class="btn btn-primaire btn-plein">Confirmer</button>
+      <button type="submit" name="etape" value="modifier" class="btn btn-discret btn-plein" formnovalidate>Modifier</button>
+      <a class="lien-bouton centre" href="{{ url_for('accueil') }}">Annuler</a>
+    </form>
+  </section>
+</div>
+{% endblock %}

@@ -1,23 +1,19 @@
-"""Accès à la base MySQL de MiniBanque.
+"""Accès à la base MySQL de MiniBanque (version 2 : banque en ligne pour les clients).
 
-Toute opération qui modifie un solde s'exécute dans une transaction SQL,
-avec un verrou SELECT ... FOR UPDATE sur les comptes concernés : deux
-retraits simultanés ne peuvent pas rendre un solde négatif.
+Une connexion par requête HTTP. Toute opération qui touche un solde s'exécute dans une
+transaction SQL avec un verrou SELECT ... FOR UPDATE sur les comptes concernés (voir banque.py).
+
+Les tables de la version 2 portent des noms nouveaux : une base de la version 1 peut être
+réutilisée telle quelle, ses anciennes tables sont simplement ignorées.
 """
 import os
-import re
-import uuid
-from decimal import Decimal
 
 import pymysql
 from flask import g
 
 
 class ErreurMetier(Exception):
-    """Règle de gestion non respectée (montant invalide, solde insuffisant...).
-
-    `champ` indique le champ de formulaire concerné, pour afficher l'erreur juste sous ce champ.
-    """
+    """Règle de gestion non respectée. `champ` = champ du formulaire à signaler."""
 
     def __init__(self, message, champ=None):
         super().__init__(message)
@@ -39,7 +35,6 @@ def _config():
 
 
 def get_db():
-    """Une connexion par requête HTTP, fermée à la fin de la requête."""
     if "db" not in g:
         g.db = pymysql.connect(**_config())
     return g.db
@@ -52,7 +47,6 @@ def close_db(_exc=None):
 
 
 def ping():
-    """True si la base répond (utilisé par /ready et l'indicateur de santé)."""
     try:
         with get_db().cursor() as cur:
             cur.execute("SELECT 1")
@@ -61,308 +55,197 @@ def ping():
         return False
 
 
-# ---------- Lecture ----------
+# ---------- Petites aides ----------
 
-def lister_comptes(tri="recent"):
-    ordre = "solde DESC" if tri == "solde" else "date_creation DESC, id DESC"
+def un(sql, params=()):
     with get_db().cursor() as cur:
-        cur.execute(f"SELECT * FROM comptes ORDER BY {ordre}")
-        return cur.fetchall()
+        cur.execute(sql, params)
+        return cur.fetchone()
 
 
-def rechercher_comptes(q="", tri="recent"):
-    """Comptes dont le titulaire ou le numéro contient q (insensible à la casse)."""
-    ordres = {"solde": "solde DESC", "nom": "titulaire ASC", "recent": "date_creation DESC, id DESC"}
-    ordre = ordres.get(tri, ordres["recent"])
-    motif = f"%{(q or '').strip()}%"
-    with get_db().cursor() as cur:
-        cur.execute(
-            f"SELECT * FROM comptes WHERE titulaire LIKE %s OR numero LIKE %s ORDER BY {ordre}",
-            (motif, motif),
-        )
-        return cur.fetchall()
-
-
-def toutes_operations(types=None, limite=100):
-    """Opérations de tous les comptes, filtrées par type si demandé."""
-    sql = ("SELECT t.*, c.titulaire, c.numero FROM transactions t "
-           "JOIN comptes c ON c.id = t.compte_id ")
-    params = []
-    if types:
-        sql += "WHERE t.type IN (" + ", ".join(["%s"] * len(types)) + ") "
-        params.extend(types)
-    sql += "ORDER BY t.date_op DESC, t.id DESC LIMIT %s"
-    params.append(limite)
+def tous(sql, params=()):
     with get_db().cursor() as cur:
         cur.execute(sql, params)
         return cur.fetchall()
 
 
-def get_compte(compte_id):
-    with get_db().cursor() as cur:
-        cur.execute("SELECT * FROM comptes WHERE id = %s", (compte_id,))
-        return cur.fetchone()
+def ecrire(sql, params=()):
+    base = get_db()
+    try:
+        with base.cursor() as cur:
+            cur.execute(sql, params)
+            n = cur.rowcount
+        base.commit()
+        return n
+    except Exception:
+        base.rollback()
+        raise
 
 
-def historique(compte_id, limite=50):
-    with get_db().cursor() as cur:
-        cur.execute(
-            "SELECT * FROM transactions WHERE compte_id = %s "
-            "ORDER BY date_op DESC, id DESC LIMIT %s",
-            (compte_id, limite),
-        )
-        return cur.fetchall()
+# ---------- Schéma ----------
+
+SCHEMA = [
+    # Clients de la banque en ligne
+    """CREATE TABLE IF NOT EXISTS clients (
+      id                  INT AUTO_INCREMENT PRIMARY KEY,
+      prenom              VARCHAR(50)  NOT NULL,
+      nom                 VARCHAR(50)  NOT NULL,
+      courriel            VARCHAR(120) NOT NULL UNIQUE,
+      telephone           VARCHAR(30)  NOT NULL DEFAULT '',
+      date_naissance      DATE         NOT NULL,
+      numero_carte        CHAR(16)     NOT NULL UNIQUE,
+      mot_de_passe        VARCHAR(255) NOT NULL,
+      double_facteur      TINYINT(1)   NOT NULL DEFAULT 0,
+      totp_secret         VARCHAR(255) NULL,
+      totp_attente        VARCHAR(255) NULL,
+      totp_dernier_pas    BIGINT       NOT NULL DEFAULT 0,
+      jeton_session       CHAR(32)     NOT NULL,
+      echecs              INT          NOT NULL DEFAULT 0,
+      verrou_jusqua       DATETIME     NULL,
+      derniere_connexion  DATETIME     NULL,
+      autodepot_compte_id INT          NULL,
+      carte_verrouillee   TINYINT(1)   NOT NULL DEFAULT 0,
+      date_creation       DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )""",
+    # Comptes chèques, comptes d'épargne et cartes de crédit
+    """CREATE TABLE IF NOT EXISTS comptes_bancaires (
+      id             INT AUTO_INCREMENT PRIMARY KEY,
+      client_id      INT           NOT NULL,
+      type           ENUM('CHEQUES','EPARGNE','CREDIT') NOT NULL,
+      produit        VARCHAR(60)   NOT NULL,
+      surnom         VARCHAR(40)   NOT NULL DEFAULT '',
+      numero         VARCHAR(20)   NOT NULL UNIQUE,
+      solde          DECIMAL(12,2) NOT NULL DEFAULT 0 CHECK (solde >= 0),
+      limite_credit  DECIMAL(12,2) NULL,
+      taux           DECIMAL(5,2)  NOT NULL DEFAULT 0,
+      verrouille     TINYINT(1)    NOT NULL DEFAULT 0,
+      statut         ENUM('OUVERT','FERME') NOT NULL DEFAULT 'OUVERT',
+      date_ouverture DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      date_fermeture DATETIME      NULL,
+      FOREIGN KEY (client_id) REFERENCES clients(id) ON DELETE CASCADE,
+      INDEX idx_comptes_client (client_id, statut)
+    )""",
+    # Mouvements (relevé). Pour une carte de crédit, le solde est le montant dû.
+    """CREATE TABLE IF NOT EXISTS mouvements (
+      id          INT AUTO_INCREMENT PRIMARY KEY,
+      compte_id   INT           NOT NULL,
+      sens        ENUM('C','D') NOT NULL,
+      type        VARCHAR(20)   NOT NULL,
+      description VARCHAR(140)  NOT NULL,
+      montant     DECIMAL(12,2) NOT NULL CHECK (montant > 0),
+      solde_apres DECIMAL(12,2) NOT NULL,
+      reference   VARCHAR(30)   NOT NULL DEFAULT '',
+      date_op     DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (compte_id) REFERENCES comptes_bancaires(id) ON DELETE CASCADE,
+      INDEX idx_mvt_compte_date (compte_id, date_op),
+      INDEX idx_mvt_reference (reference)
+    )""",
+    """CREATE TABLE IF NOT EXISTS contacts_interac (
+      id         INT AUTO_INCREMENT PRIMARY KEY,
+      client_id  INT          NOT NULL,
+      nom        VARCHAR(80)  NOT NULL,
+      courriel   VARCHAR(120) NOT NULL,
+      date_ajout DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE KEY uq_contact (client_id, courriel),
+      FOREIGN KEY (client_id) REFERENCES clients(id) ON DELETE CASCADE
+    )""",
+    """CREATE TABLE IF NOT EXISTS virements_interac (
+      id                    INT AUTO_INCREMENT PRIMARY KEY,
+      reference             CHAR(10)      NOT NULL UNIQUE,
+      expediteur_id         INT           NOT NULL,
+      compte_source_id      INT           NOT NULL,
+      destinataire_nom      VARCHAR(80)   NOT NULL,
+      destinataire_courriel VARCHAR(120)  NOT NULL,
+      montant               DECIMAL(12,2) NOT NULL CHECK (montant > 0),
+      message               VARCHAR(250)  NOT NULL DEFAULT '',
+      question              VARCHAR(100)  NULL,
+      reponse_hache         VARCHAR(255)  NULL,
+      statut                ENUM('EN_ATTENTE','DEPOSE','ANNULE','REFUSE','EXPIRE') NOT NULL DEFAULT 'EN_ATTENTE',
+      tentatives            INT           NOT NULL DEFAULT 0,
+      compte_depot_id       INT           NULL,
+      date_envoi            DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      date_expiration       DATETIME      NOT NULL,
+      date_traitement       DATETIME      NULL,
+      FOREIGN KEY (expediteur_id) REFERENCES clients(id) ON DELETE CASCADE,
+      INDEX idx_interac_dest (destinataire_courriel, statut),
+      INDEX idx_interac_exp (expediteur_id, date_envoi)
+    )""",
+    # Fournisseurs ajoutés par le client (Hydro-Québec, Vidéotron...)
+    """CREATE TABLE IF NOT EXISTS beneficiaires (
+      id               INT AUTO_INCREMENT PRIMARY KEY,
+      client_id        INT          NOT NULL,
+      fournisseur      VARCHAR(20)  NOT NULL,
+      numero_reference VARCHAR(30)  NOT NULL,
+      surnom           VARCHAR(40)  NOT NULL DEFAULT '',
+      date_ajout       DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE KEY uq_beneficiaire (client_id, fournisseur, numero_reference),
+      FOREIGN KEY (client_id) REFERENCES clients(id) ON DELETE CASCADE
+    )""",
+    """CREATE TABLE IF NOT EXISTS paiements_factures (
+      id               INT AUTO_INCREMENT PRIMARY KEY,
+      confirmation     CHAR(10)      NOT NULL UNIQUE,
+      client_id        INT           NOT NULL,
+      beneficiaire_id  INT           NULL,
+      fournisseur_nom  VARCHAR(80)   NOT NULL,
+      numero_reference VARCHAR(30)   NOT NULL,
+      compte_id        INT           NOT NULL,
+      montant          DECIMAL(12,2) NOT NULL CHECK (montant > 0),
+      date_prevue      DATE          NOT NULL,
+      statut           ENUM('EFFECTUE','PREVU','ANNULE','ECHOUE') NOT NULL,
+      date_creation    DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      date_traitement  DATETIME      NULL,
+      FOREIGN KEY (client_id) REFERENCES clients(id) ON DELETE CASCADE,
+      FOREIGN KEY (beneficiaire_id) REFERENCES beneficiaires(id) ON DELETE SET NULL,
+      INDEX idx_factures_echeance (statut, date_prevue)
+    )""",
+    """CREATE TABLE IF NOT EXISTS depots_cheques (
+      id            INT AUTO_INCREMENT PRIMARY KEY,
+      reference     CHAR(10)      NOT NULL UNIQUE,
+      client_id     INT           NOT NULL,
+      compte_id     INT           NOT NULL,
+      emetteur      VARCHAR(80)   NOT NULL,
+      emetteur_cle  VARCHAR(80)   NOT NULL,
+      numero_cheque VARCHAR(10)   NOT NULL,
+      date_cheque   DATE          NOT NULL,
+      montant       DECIMAL(12,2) NOT NULL CHECK (montant > 0),
+      date_depot    DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE KEY uq_cheque (client_id, emetteur_cle, numero_cheque),
+      FOREIGN KEY (client_id) REFERENCES clients(id) ON DELETE CASCADE
+    )""",
+    # Clés d'accès (Face ID, Touch ID, empreinte, Windows Hello) : clé publique seulement
+    """CREATE TABLE IF NOT EXISTS cles_acces_clients (
+      id                   INT AUTO_INCREMENT PRIMARY KEY,
+      client_id            INT            NOT NULL,
+      credential_id        VARBINARY(255) NOT NULL UNIQUE,
+      cle_publique         BLOB           NOT NULL,
+      compteur             BIGINT         NOT NULL DEFAULT 0,
+      nom                  VARCHAR(60)    NOT NULL,
+      date_creation        DATETIME       NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      derniere_utilisation DATETIME       NULL,
+      FOREIGN KEY (client_id) REFERENCES clients(id) ON DELETE CASCADE
+    )""",
+    """CREATE TABLE IF NOT EXISTS journal_connexions (
+      id          INT AUTO_INCREMENT PRIMARY KEY,
+      client_id   INT          NULL,
+      evenement   VARCHAR(40)  NOT NULL,
+      detail      VARCHAR(140) NOT NULL DEFAULT '',
+      adresse_ip  VARCHAR(45)  NOT NULL DEFAULT '',
+      date_evt    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_journal_client (client_id, date_evt),
+      FOREIGN KEY (client_id) REFERENCES clients(id) ON DELETE CASCADE
+    )""",
+]
+_schema_ok = False
 
 
-def operations_recentes(limite=5):
-    with get_db().cursor() as cur:
-        cur.execute(
-            "SELECT t.*, c.titulaire, c.numero FROM transactions t "
-            "JOIN comptes c ON c.id = t.compte_id "
-            "ORDER BY t.date_op DESC, t.id DESC LIMIT %s",
-            (limite,),
-        )
-        return cur.fetchall()
-
-
-def activite_7_jours():
-    """Sommes des crédits et des débits par jour sur les 7 derniers jours."""
-    with get_db().cursor() as cur:
-        cur.execute(
-            "SELECT DATE(date_op) AS jour, "
-            "SUM(CASE WHEN type IN ('DEPOT','VIREMENT_RECU') THEN montant ELSE 0 END) AS credits, "
-            "SUM(CASE WHEN type IN ('RETRAIT','VIREMENT_EMIS') THEN montant ELSE 0 END) AS debits "
-            "FROM transactions WHERE date_op >= CURDATE() - INTERVAL 6 DAY "
-            "GROUP BY DATE(date_op)"
-        )
-        return {row["jour"]: row for row in cur.fetchall()}
-
-
-def totaux_semaine():
-    with get_db().cursor() as cur:
-        cur.execute(
-            "SELECT type, COALESCE(SUM(montant),0) AS total, COUNT(*) AS nb "
-            "FROM transactions WHERE date_op >= CURDATE() - INTERVAL 6 DAY GROUP BY type"
-        )
-        return {row["type"]: row for row in cur.fetchall()}
-
-
-# ---------- Profil de l'agent ----------
-
-PROFIL_DEFAUT = {"id": 1, "prenom": "Agent", "nom": "", "courriel": "", "telephone": "",
-                 "guichet": "Guichet MiniBanque", "couleur": "rouge"}
-COULEURS_PROFIL = ("rouge", "bordeaux", "gris", "vert")
-_schema_profil_ok = False
-
-
-def _assurer_table_profil(cur):
-    """Crée la table si la base date d'avant son ajout (init.sql ne tourne qu'une fois)."""
-    global _schema_profil_ok
-    if _schema_profil_ok:
+def assurer_schema():
+    """Crée les tables au besoin (init.sql ne s'exécute qu'au tout premier démarrage de MySQL)."""
+    global _schema_ok
+    if _schema_ok:
         return
-    cur.execute(
-        "CREATE TABLE IF NOT EXISTS profil ("
-        " id TINYINT PRIMARY KEY, prenom VARCHAR(50) NOT NULL, nom VARCHAR(50) NOT NULL DEFAULT '',"
-        " courriel VARCHAR(120) NOT NULL DEFAULT '', telephone VARCHAR(30) NOT NULL DEFAULT '',"
-        " guichet VARCHAR(80) NOT NULL DEFAULT 'Guichet MiniBanque', couleur VARCHAR(20) NOT NULL DEFAULT 'rouge',"
-        " date_maj DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP)"
-    )
-    cur.execute("INSERT IGNORE INTO profil (id, prenom) VALUES (1, 'Agent')")
-    get_db().commit()
-    _schema_profil_ok = True
-
-
-def get_profil():
-    with get_db().cursor() as cur:
-        _assurer_table_profil(cur)
-        cur.execute("SELECT * FROM profil WHERE id = 1")
-        return cur.fetchone() or dict(PROFIL_DEFAUT)
-
-
-def valider_profil(donnees):
-    """Nettoie et vérifie le formulaire ; lève ErreurMetier au premier problème."""
-    p = {k: (donnees.get(k) or "").strip() for k in ("prenom", "nom", "courriel", "telephone", "guichet", "couleur")}
-    if not p["prenom"]:
-        raise ErreurMetier("Le prénom est obligatoire.", "prenom")
-    limites = {"prenom": 50, "nom": 50, "courriel": 120, "telephone": 30, "guichet": 80}
-    noms = {"prenom": "prénom", "nom": "nom", "courriel": "courriel", "telephone": "téléphone", "guichet": "guichet"}
-    for champ, maxi in limites.items():
-        if len(p[champ]) > maxi:
-            raise ErreurMetier(f"Le champ {noms[champ]} dépasse {maxi} caractères.", champ)
-    if p["courriel"] and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", p["courriel"]):
-        raise ErreurMetier("Adresse courriel invalide.", "courriel")
-    if p["telephone"] and not re.fullmatch(r"[0-9+()\-.\s]{6,30}", p["telephone"]):
-        raise ErreurMetier("Numéro de téléphone invalide.", "telephone")
-    if p["couleur"] not in COULEURS_PROFIL:
-        p["couleur"] = "rouge"
-    p["guichet"] = p["guichet"] or "Guichet MiniBanque"
-    return p
-
-
-def modifier_profil(donnees):
-    p = valider_profil(donnees)
-    db = get_db()
-    try:
-        with db.cursor() as cur:
-            _assurer_table_profil(cur)
-            cur.execute(
-                "UPDATE profil SET prenom=%s, nom=%s, courriel=%s, telephone=%s, guichet=%s, couleur=%s WHERE id = 1",
-                (p["prenom"], p["nom"], p["courriel"], p["telephone"], p["guichet"], p["couleur"]),
-            )
-        db.commit()
-        return p
-    except Exception:
-        db.rollback()
-        raise
-
-
-# ---------- Écriture ----------
-
-def _montant(valeur):
-    """Convertit '1 200,50' ou '1200.5' en Decimal strictement positif."""
-    texte = str(valeur or "").replace(" ", "").replace("\xa0", "").replace(" ", "").replace(",", ".")
-    try:
-        montant = Decimal(texte).quantize(Decimal("0.01"))
-    except Exception:
-        raise ErreurMetier("Montant invalide : saisissez un nombre, par exemple 125,50.", "montant")
-    if montant <= 0:
-        raise ErreurMetier("Le montant doit être strictement positif.", "montant")
-    if montant >= Decimal("10000000000"):
-        raise ErreurMetier("Montant trop élevé.", "montant")
-    return montant
-
-
-def creer_compte(titulaire, solde_initial):
-    titulaire = (titulaire or "").strip()
-    if not titulaire:
-        raise ErreurMetier("Le nom du titulaire est obligatoire.", "titulaire")
-    if len(titulaire) > 100:
-        raise ErreurMetier("Le nom du titulaire dépasse 100 caractères.", "titulaire")
-    if str(solde_initial or "").strip() in ("", "0", "0,00", "0.00"):
-        solde = Decimal("0.00")
-    else:
-        try:
-            solde = _montant(solde_initial)
-        except ErreurMetier as e:
-            raise ErreurMetier(str(e), "solde") from None
-
-    db = get_db()
-    try:
-        with db.cursor() as cur:
-            # Numéro temporaire unique, remplacé par MB-000123 une fois l'id connu.
-            cur.execute(
-                "INSERT INTO comptes (numero, titulaire, solde) VALUES (%s, %s, %s)",
-                ("TMP-" + uuid.uuid4().hex[:16], titulaire, solde),
-            )
-            compte_id = cur.lastrowid
-            numero = f"MB-{compte_id:06d}"
-            cur.execute("UPDATE comptes SET numero = %s WHERE id = %s", (numero, compte_id))
-            if solde > 0:
-                cur.execute(
-                    "INSERT INTO transactions (compte_id, type, montant, solde_apres, libelle) "
-                    "VALUES (%s, 'DEPOT', %s, %s, 'Dépôt initial')",
-                    (compte_id, solde, solde),
-                )
-        db.commit()
-        return compte_id, numero
-    except Exception:
-        db.rollback()
-        raise
-
-
-def supprimer_compte(compte_id):
-    db = get_db()
-    with db.cursor() as cur:
-        cur.execute("DELETE FROM comptes WHERE id = %s", (compte_id,))
-        supprime = cur.rowcount == 1
-    db.commit()
-    return supprime
-
-
-def _verrouiller(cur, compte_id):
-    cur.execute("SELECT * FROM comptes WHERE id = %s FOR UPDATE", (compte_id,))
-    compte = cur.fetchone()
-    if compte is None:
-        raise ErreurMetier("Compte introuvable.")
-    return compte
-
-
-def deposer(compte_id, montant):
-    montant = _montant(montant)
-    db = get_db()
-    try:
-        with db.cursor() as cur:
-            compte = _verrouiller(cur, compte_id)
-            nouveau = compte["solde"] + montant
-            cur.execute("UPDATE comptes SET solde = %s WHERE id = %s", (nouveau, compte_id))
-            cur.execute(
-                "INSERT INTO transactions (compte_id, type, montant, solde_apres, libelle) "
-                "VALUES (%s, 'DEPOT', %s, %s, 'Dépôt au guichet')",
-                (compte_id, montant, nouveau),
-            )
-        db.commit()
-        return montant
-    except Exception:
-        db.rollback()
-        raise
-
-
-def retirer(compte_id, montant):
-    montant = _montant(montant)
-    db = get_db()
-    try:
-        with db.cursor() as cur:
-            compte = _verrouiller(cur, compte_id)
-            if montant > compte["solde"]:
-                raise ErreurMetier("Solde insuffisant : le retrait dépasse le solde disponible.", "montant")
-            nouveau = compte["solde"] - montant
-            cur.execute("UPDATE comptes SET solde = %s WHERE id = %s", (nouveau, compte_id))
-            cur.execute(
-                "INSERT INTO transactions (compte_id, type, montant, solde_apres, libelle) "
-                "VALUES (%s, 'RETRAIT', %s, %s, 'Retrait')",
-                (compte_id, montant, nouveau),
-            )
-        db.commit()
-        return montant
-    except Exception:
-        db.rollback()
-        raise
-
-
-def virer(source_id, destination_id, montant):
-    """Débit et crédit dans une seule transaction : tout ou rien."""
-    montant = _montant(montant)
-    try:
-        source_id, destination_id = int(source_id), int(destination_id)
-    except (TypeError, ValueError):
-        raise ErreurMetier("Compte destinataire invalide.", "destination")
-    if source_id == destination_id:
-        raise ErreurMetier("Le compte destinataire doit être différent du compte source.", "destination")
-    db = get_db()
-    try:
-        with db.cursor() as cur:
-            # Verrouillage toujours dans le même ordre (id croissant) pour éviter les interblocages.
-            premier, second = sorted((int(source_id), int(destination_id)))
-            comptes = {premier: _verrouiller(cur, premier), second: _verrouiller(cur, second)}
-            source, dest = comptes[int(source_id)], comptes[int(destination_id)]
-            if montant > source["solde"]:
-                raise ErreurMetier("Solde insuffisant pour ce virement.", "montant")
-            solde_src = source["solde"] - montant
-            solde_dst = dest["solde"] + montant
-            cur.execute("UPDATE comptes SET solde = %s WHERE id = %s", (solde_src, source["id"]))
-            cur.execute("UPDATE comptes SET solde = %s WHERE id = %s", (solde_dst, dest["id"]))
-            cur.execute(
-                "INSERT INTO transactions (compte_id, type, montant, solde_apres, libelle) "
-                "VALUES (%s, 'VIREMENT_EMIS', %s, %s, %s)",
-                (source["id"], montant, solde_src, f"Vers {dest['titulaire']}"[:120]),
-            )
-            cur.execute(
-                "INSERT INTO transactions (compte_id, type, montant, solde_apres, libelle) "
-                "VALUES (%s, 'VIREMENT_RECU', %s, %s, %s)",
-                (dest["id"], montant, solde_dst, f"De {source['titulaire']}"[:120]),
-            )
-        db.commit()
-        return montant
-    except Exception:
-        db.rollback()
-        raise
+    base = get_db()
+    with base.cursor() as cur:
+        for sql in SCHEMA:
+            cur.execute(sql)
+    base.commit()
+    _schema_ok = True

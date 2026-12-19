@@ -1,3 +1,22 @@
+# MiniBanque : version 2.0, banque en ligne pour les clients
+
+## Ce qui change
+
+- **L'application devient une banque en ligne pour les clients**, sur le modèle des applications de BMO ou RBC (fonctionnement et règles, sans reprendre leur nom ni leur logo). Elle remplace la console d'agent des versions 1.x.
+- **Inscription en ligne** : le client reçoit une carte client et un compte chèques (avec un dépôt de bienvenue fictif).
+- **Connexion par mot de passe seul** (un facteur). La validation en deux étapes et Face ID deviennent **facultatives**, dans Paramètres. Face ID permet aussi de se connecter sans mot de passe.
+- **Produits** : compte chèques, compte d'épargne, carte de crédit (limite, solde dû, paiement minimum, verrouillage).
+- **Opérations** : virement entre ses comptes et paiement de la carte, virement Interac (destinataires, question de sécurité, annulation, dépôt, refus, dépôt automatique, historique, expiration), paiement de factures (immédiat ou prévu, annulation), dépôt mobile de chèque, recherche dans toutes les opérations, export CSV, fermeture de compte.
+- **Trois étapes** pour chaque opération d'argent : saisie, vérification, confirmation avec numéro.
+- **Nouveaux fichiers** : `app/banque.py` (règles métier), nouveaux gabarits dans `app/templates/`.
+- **Base de données** : 10 nouvelles tables (voir `db/init.sql`), créées aussi par l'application au démarrage. Les tables de la version 1 ne servent plus.
+- **Variables** : `ADMIN_IDENTIFIANT` et `ADMIN_MOT_DE_PASSE` sont retirées ; nouvelles variables facultatives `DEMO_COURRIEL`, `DEMO_MOT_DE_PASSE` (client de démonstration) et `BONUS_BIENVENUE`.
+- **Tests** : 48 vérifications de bout en bout dans Chrome (inscription, comptes, virements, Interac entre deux clients, factures, chèques, carte, recherche, Face ID, validation en deux étapes).
+
+## À faire pour les parties 2 et 3
+
+Voir la section « À mettre en place pour les parties 2 et 3 » du README : image 2.0, Secret (`DEMO_*` facultatives, plus besoin de `ADMIN_*`), même `SECRET_KEY` sur tous les pods, `port-forward` pour Face ID, test de charge sur `/connexion`.
+
 # MiniBanque : connexion sécurisée (version 1.1)
 
 ## Ce qui change

@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icone, champ, nav_virements with context %}
+{% block titre %}Destinataires Interac{% endblock %}
+
+{% block bandeau %}
+<p class="bandeau-sur">Virements</p>
+<h1 id="titre-page">Destinataires Interac</h1>
+<p class="bandeau-sous">Les personnes à qui vous envoyez de l'argent.</p>
+{% endblock %}
+
+{% block contenu %}
+{{ nav_virements('destinataires') }}
+<div class="grille">
+  <section class="bloc large" aria-labelledby="t-liste">
+    <div class="bloc-tete"><h2 id="t-liste">Mes destinataires</h2><span class="note">{{ contacts | length }}</span></div>
+    {% if contacts %}
+    <ul class="releve">
+      {% for d in contacts %}
+      <li class="appareil">
+        <span class="avatar petit" aria-hidden="true">{{ d.nom[:1] | upper }}</span>
+        <span class="appareil-texte"><strong>{{ d.nom }}</strong><span>{{ d.courriel }}</span></span>
+        <a class="btn btn-discret btn-petit" href="{{ url_for('interac', contact=d.id) }}">Envoyer<span class="sr-only"> à {{ d.nom }}</span></a>
+        <form method="post" action="{{ url_for('supprimer_destinataire', contact_id=d.id) }}" data-confirmer="Retirer {{ d.nom }} de vos destinataires ?">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="btn btn-danger-contour btn-petit" aria-label="Retirer {{ d.nom }}">{{ icone('corbeille', 18) }}</button>
+        </form>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <div class="vide"><p>Aucun destinataire pour l'instant. Ajoutez la première personne à qui vous voulez envoyer de l'argent.</p></div>
+    {% endif %}
+  </section>
+
+  <section class="bloc etroit" aria-labelledby="t-ajout">
+    <div class="bloc-tete"><h2 id="t-ajout">Ajouter un destinataire</h2></div>
+    <form class="formulaire" method="post" action="{{ url_for('destinataires') }}" data-envoi="Ajout…" novalidate>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      {{ champ('nom', 'Nom', form.nom, max=80, auto='name') }}
+      {{ champ('courriel', 'Courriel', form.courriel, type='email', max=120, auto='email') }}
+      <div class="actions">
+        <button type="submit" name="suite" value="envoyer" class="btn btn-primaire">Ajouter et envoyer</button>
+        <button type="submit" name="suite" value="liste" class="btn btn-discret">Ajouter</button>
+      </div>
+    </form>
+  </section>
+</div>
+{% endblock %}
