@@ -1,0 +1,18 @@
+# Réglages non secrets du frontend. Les secrets (mots de passe, SECRET_KEY) sont dans le Secret « minibanque-secret ».
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: minibanque-config
+  namespace: minibanque
+data:
+  DB_HOST: mysql
+  DB_PORT: "3306"
+  DB_NAME: minibanque
+  DB_USER: minibanque
+  APP_VERSION: "2.0"
+  # Courriels simulés : le code de vérification s'affiche aussi à l'écran (démonstration seulement).
+  AFFICHER_CODE_COURRIEL: "1"
+  INSCRIPTIONS_PAR_HEURE: "5"
+  # Un seul proxy devant l'application si on ajoute un Ingress ; 0 avec un NodePort ou un port-forward.
+  PROXIES_DE_CONFIANCE: "0"
+  COOKIE_SECURISE: "0"

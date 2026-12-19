@@ -14,6 +14,7 @@ import os
 import re
 import secrets
 import string
+import time
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
@@ -51,6 +52,7 @@ INTERAC_PAR_JOUR = Decimal("3000.00")    # sur 24 heures
 INTERAC_JOURS = 30                       # expiration d'un virement non déposé
 INTERAC_ESSAIS = 3                       # réponses incorrectes avant annulation
 CHEQUE_MAX = Decimal("2500.00")          # par dépôt mobile
+CHEQUE_PAR_JOUR = Decimal("5000.00")     # total des chèques déposés sur 24 heures (limite l'argent de démonstration)
 FACTURE_MAX = Decimal("25000.00")
 RETRAIT_MAX = Decimal("1000.00")         # par retrait au guichet
 
@@ -74,6 +76,7 @@ TYPES_MOUVEMENT = {
     "INTERAC_RECU": "Virement Interac reçu", "INTERAC_RETOUR": "Virement Interac retourné",
     "FACTURE": "Paiement de facture", "DEPOT_CHEQUE": "Dépôt de chèque", "ACHAT": "Achat",
     "PAIEMENT_CARTE": "Paiement de carte", "RETRAIT": "Retrait", "OUVERTURE": "Dépôt d'ouverture",
+    "INTERET": "Intérêts",
 }
 
 
@@ -254,10 +257,86 @@ def _verrouiller(cur, ids):
     return {c["id"]: c for c in cur.fetchall()}
 
 
+MOIS_LONGS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre",
+              "novembre", "décembre"]
+
+
+def _mois_suivant(d):
+    return date(d.year + (d.month == 12), d.month % 12 + 1, 1)
+
+
+def _interets(cur, c):
+    """Intérêts de l'épargne (versés au client) et de la carte de crédit (ajoutés au solde dû).
+
+    Ils courent chaque jour sur le solde (taux annuel / 365) et sont versés le 1er de chaque mois, avec une
+    ligne « Intérêts » au relevé. Le calcul est fait au moment où le compte est touché ou consulté, sous verrou :
+    il est donc le même sur tous les pods. Simplification : pas de période de grâce sur la carte de crédit.
+    """
+    if c["type"] == "CHEQUES" or not c["taux"] or c["statut"] != "OUVERT":
+        return
+    auj = date.today()
+    debut_mois = auj.replace(day=1)
+    depuis = c["maj_interets"] or c["date_ouverture"].date()
+    courus = Decimal(c["interets_courus"] or 0)
+    avant = (c["solde"], courus, c["maj_interets"])
+
+    def courir(jusqua):
+        nonlocal depuis, courus
+        jours = (jusqua - depuis).days
+        if jours > 0:
+            if c["solde"] > 0:
+                courus += c["solde"] * Decimal(c["taux"]) / 100 / 365 * jours
+            depuis = jusqua
+
+    while depuis < debut_mois:                      # chaque mois écoulé depuis la dernière mise à jour
+        fin = _mois_suivant(depuis)
+        mois = depuis
+        courir(fin)
+        m = courus.quantize(Decimal("0.01"), ROUND_HALF_UP)
+        courus = Decimal("0")
+        if m > 0:
+            nouveau = c["solde"] + m
+            credit = c["type"] == "EPARGNE"
+            cur.execute("INSERT INTO mouvements (compte_id, sens, type, description, montant, solde_apres, reference) "
+                        "VALUES (%s, %s, 'INTERET', %s, %s, %s, %s)",
+                        (c["id"], "C" if credit else "D",
+                         f"Intérêts de {MOIS_LONGS[mois.month - 1]} {mois.year}", m, nouveau, nouvelle_reference("IN")))
+            c["solde"] = nouveau
+    courir(auj)
+    if (c["solde"], courus, c["maj_interets"]) != avant or c["maj_interets"] != depuis:
+        cur.execute("UPDATE comptes_bancaires SET solde = %s, interets_courus = %s, maj_interets = %s WHERE id = %s",
+                    (c["solde"], courus.quantize(Decimal("0.000001")), depuis, c["id"]))
+        c["interets_courus"], c["maj_interets"] = courus, depuis
+
+
+def mettre_a_jour_interets(client_id):
+    """Verse les intérêts échus des comptes d'épargne et cartes d'un client (appelé à l'affichage)."""
+    auj = date.today()
+    ids = [c["id"] for c in comptes(client_id)
+           if c["type"] != "CHEQUES" and (c["maj_interets"] or c["date_ouverture"].date()) < auj]
+    if ids:
+        def faire(cur):
+            for c in _verrouiller(cur, ids).values():
+                _interets(cur, c)
+        _transaction(faire)
+
+
+def traiter_taches():
+    """Tâches de fond (à lancer chaque jour par un CronJob) : paiements prévus, virements expirés, intérêts."""
+    for ligne in db.tous("SELECT DISTINCT client_id FROM paiements_factures WHERE statut = 'PREVU' AND date_prevue <= CURDATE()"):
+        traiter_echeances(ligne["client_id"])
+    expirer_interac(force=True)
+    db.ecrire("DELETE FROM jetons_operation WHERE date_op < NOW() - INTERVAL 7 DAY")
+    for ligne in db.tous("SELECT DISTINCT client_id FROM comptes_bancaires WHERE statut = 'OUVERT' AND type <> 'CHEQUES' "
+                         "AND (maj_interets IS NULL OR maj_interets < CURDATE())"):
+        mettre_a_jour_interets(ligne["client_id"])
+
+
 def _appliquer(cur, c, m, sortie, type_, description, reference=""):
     """Débite (sortie=True) ou crédite un compte et inscrit le mouvement au relevé."""
     if c["statut"] != "OUVERT":
         raise ErreurMetier(f"Le compte {libelle(c)} est fermé.")
+    _interets(cur, c)
     if c["type"] == "CREDIT":
         if sortie:
             if c["verrouille"]:
@@ -454,10 +533,15 @@ def supprimer_contact(client, contact_id):
 
 
 def _client_autodepot(courriel):
-    """Client MiniBanque inscrit au dépôt automatique pour ce courriel, avec son compte de dépôt."""
+    """Client MiniBanque inscrit au dépôt automatique pour ce courriel (vérifié), avec son compte de dépôt."""
     return db.un("SELECT cl.id, cl.prenom, cl.nom, c.id AS compte_id FROM clients cl "
                  "JOIN comptes_bancaires c ON c.id = cl.autodepot_compte_id AND c.statut = 'OUVERT' "
-                 "WHERE cl.courriel = %s", (courriel,))
+                 "WHERE cl.courriel = %s AND cl.courriel_verifie = 1", (courriel,))
+
+
+def _exiger_courriel_verifie(client):
+    if not client["courriel_verifie"]:
+        raise ErreurMetier("Vérifiez d'abord votre courriel (Paramètres) : il sert à recevoir les virements Interac.")
 
 
 def envoye_24h(client_id):
@@ -540,8 +624,19 @@ def _retourner(cur, v, statut, raison):
     cur.execute("UPDATE virements_interac SET statut = %s, date_traitement = NOW() WHERE id = %s", (statut, v["id"]))
 
 
-def expirer_interac():
-    """Virements non déposés après 30 jours : expirés, argent retourné à l'expéditeur."""
+_derniere_expiration = 0.0
+
+
+def expirer_interac(force=False):
+    """Virements non déposés après 30 jours : expirés, argent retourné à l'expéditeur.
+
+    Appelé à l'affichage de certaines pages : au plus une fois par minute et par pod (pas d'écriture inutile
+    à chaque requête). Le CronJob quotidien (flask traiter-taches) le fait aussi, avec force=True.
+    """
+    global _derniere_expiration
+    if not force and time.monotonic() - _derniere_expiration < 60:
+        return
+    _derniere_expiration = time.monotonic()
     for v in db.tous("SELECT id FROM virements_interac WHERE statut = 'EN_ATTENTE' AND date_expiration < NOW() LIMIT 50"):
         def faire(cur, vid=v["id"]):
             cur.execute("SELECT * FROM virements_interac WHERE id = %s AND statut = 'EN_ATTENTE' FOR UPDATE", (vid,))
@@ -565,6 +660,8 @@ def annuler_interac(client, vid):
 
 
 def interac_a_deposer(client):
+    if not client["courriel_verifie"]:
+        return []
     return db.tous("SELECT v.*, c.prenom AS exp_prenom, c.nom AS exp_nom FROM virements_interac v "
                    "JOIN clients c ON c.id = v.expediteur_id WHERE v.destinataire_courriel = %s "
                    "AND v.statut = 'EN_ATTENTE' AND v.expediteur_id <> %s ORDER BY v.date_envoi DESC",
@@ -572,12 +669,15 @@ def interac_a_deposer(client):
 
 
 def interac_recu(client, vid):
+    if not client["courriel_verifie"]:
+        return None
     return db.un("SELECT v.*, c.prenom AS exp_prenom, c.nom AS exp_nom FROM virements_interac v "
                  "JOIN clients c ON c.id = v.expediteur_id WHERE v.id = %s AND v.destinataire_courriel = %s "
                  "AND v.expediteur_id <> %s", (vid, client["courriel"], client["id"]))
 
 
 def deposer_interac(client, vid, reponse, compte_id):
+    _exiger_courriel_verifie(client)
     dest = _compte_ouvert(client["id"], compte_id, "compte", ("CHEQUES", "EPARGNE"), "Choisissez le compte de dépôt.")
     base = db.get_db()
     with base.cursor() as cur:
@@ -617,6 +717,8 @@ def _nom_expediteur(cur, v):
 
 
 def refuser_interac(client, vid):
+    _exiger_courriel_verifie(client)
+
     def faire(cur):
         cur.execute("SELECT * FROM virements_interac WHERE id = %s AND destinataire_courriel = %s "
                     "AND statut = 'EN_ATTENTE' FOR UPDATE", (vid, client["courriel"]))
@@ -634,8 +736,9 @@ def historique_interac(client):
                       "ORDER BY v.date_envoi DESC LIMIT 100", (client["id"],))
     recus = db.tous("SELECT v.*, cl.prenom AS exp_prenom, cl.nom AS exp_nom FROM virements_interac v "
                     "JOIN clients cl ON cl.id = v.expediteur_id WHERE v.destinataire_courriel = %s "
-                    "AND v.expediteur_id <> %s AND v.statut = 'DEPOSE' ORDER BY v.date_traitement DESC LIMIT 100",
-                    (client["courriel"], client["id"]))
+                    "AND v.expediteur_id <> %s AND v.statut = 'DEPOSE' AND v.compte_depot_id IN "
+                    "(SELECT id FROM comptes_bancaires WHERE client_id = %s) ORDER BY v.date_traitement DESC LIMIT 100",
+                    (client["courriel"], client["id"], client["id"])) if client["courriel_verifie"] else []
     return envoyes, recus
 
 
@@ -646,6 +749,8 @@ def interac_envoye(client, vid):
 
 
 def regler_autodepot(client, compte_id):
+    if compte_id:
+        _exiger_courriel_verifie(client)
     if not compte_id:
         db.ecrire("UPDATE clients SET autodepot_compte_id = NULL WHERE id = %s", (client["id"],))
         return None
@@ -804,6 +909,11 @@ def preparer_cheque(client, form, fichiers=None):
     if db.un("SELECT 1 AS x FROM depots_cheques WHERE client_id = %s AND emetteur_cle = %s AND numero_cheque = %s",
              (client["id"], emetteur.lower(), numero)):
         raise ErreurMetier("Ce chèque a déjà été déposé.", "numero")
+    deja = db.un("SELECT COALESCE(SUM(montant), 0) AS total FROM depots_cheques WHERE client_id = %s "
+                 "AND date_depot > NOW() - INTERVAL 1 DAY", (client["id"],))["total"]
+    if deja + m > CHEQUE_PAR_JOUR:
+        raise ErreurMetier(f"Limite de {argent(CHEQUE_PAR_JOUR)} de chèques par 24 heures : vous pouvez encore déposer "
+                           f"{argent(max(CHEQUE_PAR_JOUR - deja, 0))}.", "montant")
     if fichiers is not None:
         _verifier_image(fichiers.get("recto"), "recto", "recto")
         _verifier_image(fichiers.get("verso"), "verso", "verso")

@@ -20,9 +20,9 @@ minibanque/
 ├── Dockerfile            # Partie 1 : image du frontend
 ├── docker-compose.yml    # Partie 1 : environnement local
 ├── .env.example          # Partie 1 : variables (sans vrais secrets)
-├── k8s/                  # Partie 2 : manifestes Kubernetes
-├── scripts/              # Partie 3 : déploiement, test de charge, démo
-├── tests/                # Test de bout en bout (Playwright) : 48 vérifications
+├── k8s/                  # Partie 2 : manifestes Kubernetes (MySQL + volume, frontend, HPA, CronJob)
+├── scripts/              # Partie 3 : déploiement, accès, test de charge, démonstration de résilience (PowerShell)
+├── tests/                # test_metier.py : 16 tests (pytest + MySQL) ; parcours_navigateur.py : parcours Playwright
 └── docs/                 # Cahier des charges, système de design, captures (docs/apercu)
 ```
 
@@ -57,9 +57,12 @@ Sur téléphone (moins de 768 px), une barre de 5 onglets apparaît en bas : Com
 | Virement depuis une carte | Refusé (pas d'avance de fonds en ligne) |
 | Virement Interac | 3 000 $ par virement et par 24 heures ; question de 5 à 100 caractères ; réponse de 3 à 25 caractères, sans espace, absente de la question et du message ; expire après 30 jours ; annulable tant qu'il n'est pas déposé ; annulé après 3 mauvaises réponses ; pas de question si le destinataire est inscrit au dépôt automatique |
 | Paiement de facture | 25 000 $ au plus ; date d'aujourd'hui ou jusqu'à un an ; un paiement prévu sans fonds le jour venu échoue |
-| Dépôt de chèque | 2 500 $ au plus ; ni postdaté ni de plus de 6 mois ; le même chèque (émetteur + numéro) ne peut être déposé deux fois ; photos JPEG, PNG, HEIC ou WEBP de 10 Mo au plus |
+| Dépôt de chèque | 2 500 $ par chèque et 5 000 $ par 24 heures ; ni postdaté ni de plus de 6 mois ; le même chèque (émetteur + numéro) ne peut être déposé deux fois ; photos JPEG, PNG, HEIC ou WEBP de 10 Mo au plus |
 | Fermeture d'un compte | Solde à 0 $, aucun Interac en attente ni paiement prévu dessus ; on garde au moins un produit ; le compte chèques ne se ferme pas tant qu'une carte de crédit est ouverte |
 | Retrait au guichet (démonstration) | Multiples de 20 $, 1 000 $ au plus, refusé si la carte client est verrouillée |
+| Intérêts | Épargne 1,25 % et carte de crédit 20,99 % : comptés chaque jour sur le solde (taux ÷ 365), versés le 1er du mois avec une ligne « Intérêts » au relevé (crédit pour l'épargne, débit pour la carte). Pas de période de grâce sur la carte (simplification) |
+| Courriel | Doit être vérifié (code à 6 chiffres) avant de recevoir un virement Interac ou d'activer le dépôt automatique : le courriel sert d'identité pour recevoir de l'argent |
+| Inscription | 5 inscriptions par heure et par adresse IP (`INSCRIPTIONS_PAR_HEURE`) ; mot de passe de 10 caractères au moins, une lettre et un chiffre, pas dans la liste des mots de passe courants |
 | Nouveau client | Reçoit une carte client (16 chiffres) et un compte chèques avec un dépôt de bienvenue fictif (`BONUS_BIENVENUE`, 1 000 $ par défaut) |
 
 Toute opération qui touche un solde s'exécute dans **une seule transaction SQL**, avec les comptes verrouillés (`SELECT … FOR UPDATE`) dans l'ordre des id : deux opérations simultanées sur plusieurs pods ne peuvent ni rendre un solde négatif ni dépasser une limite.
@@ -98,7 +101,7 @@ Prérequis : Docker Desktop (ou Docker Engine + Compose v2). Rien d'autre à ins
    - **Devenir client** pour créer un accès (courriel, mot de passe, 18 ans ou plus) ;
    - ou se connecter avec le client de démonstration : `demo@minibanque.ca` / `Banque2026` (valeurs de `.env.example`).
 
-Pour essayer Interac entre deux personnes : créez un deuxième client dans une fenêtre de navigation privée, ajoutez son courriel comme destinataire, envoyez-lui un virement, puis déposez-le de son côté avec la réponse.
+Pour essayer Interac entre deux personnes : créez un deuxième client dans une fenêtre de navigation privée, **vérifiez son courriel** (le code s'affiche à l'écran si `AFFICHER_CODE_COURRIEL=1` dans `.env`, sinon dans `docker compose logs web`), ajoutez ce courriel comme destinataire, envoyez-lui un virement, puis déposez-le de son côté avec la réponse. Un courriel non vérifié ne peut pas recevoir de virement Interac.
 
 Le premier démarrage prend environ 30 secondes : MySQL initialise la base avec `db/init.sql`, et le frontend attend que MySQL soit prêt.
 
@@ -132,15 +135,40 @@ docker compose up
 | Port | 8000 (Gunicorn) |
 | Vivacité | `GET /health` → 200 si le processus répond (public, sans connexion) |
 | Disponibilité | `GET /ready` → 200 si MySQL répond, 503 sinon (public, sans connexion) |
-| Variables obligatoires | `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `SECRET_KEY`, `APP_VERSION` |
-| Variables facultatives | `DEMO_COURRIEL`, `DEMO_MOT_DE_PASSE`, `BONUS_BIENVENUE`, `COOKIE_SECURISE`, `SESSION_INACTIVITE_MINUTES`, `WEBAUTHN_RP_ID`, `WEBAUTHN_ORIGIN` |
+| Variables obligatoires | `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `SECRET_KEY`, `APP_VERSION`. **Sans `SECRET_KEY`, l'application refuse de démarrer** (seul `MINIBANQUE_DEV=1` permet une clé par défaut, pour un essai local) |
+| Variables facultatives | `DEMO_COURRIEL`, `DEMO_MOT_DE_PASSE`, `BONUS_BIENVENUE`, `COOKIE_SECURISE`, `SESSION_INACTIVITE_MINUTES`, `WEBAUTHN_RP_ID`, `WEBAUTHN_ORIGIN`, `AFFICHER_CODE_COURRIEL`, `INSCRIPTIONS_PAR_HEURE`, `PROXIES_DE_CONFIANCE` (nombre de proxys devant l'application : 1 derrière un Ingress, pour lire la vraie adresse IP ; ne jamais le mettre plus haut que la réalité) |
+| Tâches planifiées | `flask --app app traiter-taches` (paiements prévus, virements expirés, intérêts) : lancé chaque jour par `k8s/40-cronjob.yaml` |
 | Sessions | Cookie signé par `SECRET_KEY` : **la même `SECRET_KEY` sur tous les pods**, sinon le client est déconnecté quand le Service l'envoie vers un autre pod |
 | Utilisateur | UID 10001, non root |
-| Schéma | `db/init.sql` (10 tables) ; l'application crée aussi les tables au démarrage si la base existait déjà |
+| Schéma | `db/init.sql` (12 tables) ; l'application crée aussi les tables au démarrage si la base existait déjà |
 
 Le nom du pod qui sert chaque page est affiché en bas de chaque page : pratique pour montrer la répartition de charge entre les réplicas.
 
-## À mettre en place pour les parties 2 et 3
+## Déploiement Kubernetes (partie 2) : manifestes et scripts
+
+| Fichier | Rôle |
+|---|---|
+| `k8s/00-namespace.yaml`, `01-configmap.yaml` | Namespace `minibanque`, réglages non secrets |
+| `k8s/10-mysql.yaml` | MySQL 8.0 (1 pod, stratégie `Recreate`), volume persistant de 1 Gi, Service `mysql` |
+| `k8s/20-web.yaml` | Frontend : 2 pods, mise à jour sans interruption, sondes `/health` et `/ready`, non root, Service NodePort 30080 |
+| `k8s/30-hpa.yaml` | Autoscaling de 2 à 5 pods, cible 50 % du CPU (metrics-server requis) |
+| `k8s/40-cronjob.yaml` | Tâches quotidiennes (`traiter-taches`) |
+| `k8s/modeles/secret.example.yaml` | Modèle de Secret (jamais de vraies valeurs dans Git) |
+| `scripts/deployer.ps1` | Crée le Secret (valeurs aléatoires), applique tout, attend que ce soit prêt |
+| `scripts/acces.ps1` | `port-forward` vers http://localhost:8000 (Face ID exige localhost ou HTTPS) |
+| `scripts/test-charge.ps1` | Génère de la charge dans le cluster et affiche le HPA qui passe de 2 à 5 pods |
+| `scripts/demo-resilience.ps1` | Supprime un pod du frontend puis le pod MySQL : les données restent |
+
+```powershell
+minikube start
+minikube addons enable metrics-server
+.\scripts\deployer.ps1 -DockerHubUser moncompte -Version 2.0     # ou : .\scripts\deployer.ps1 -Local
+.\scripts\acces.ps1
+```
+
+**Important : ces manifestes et scripts n'ont pas été exécutés sur un cluster par leur auteur** (leur syntaxe est vérifiée, pas leur comportement). À essayer sur Minikube avant la démonstration et à corriger au besoin.
+
+## À mettre en place pour les parties 2 et 3 (détails)
 
 ### 1. Publier l'image 2.0
 
@@ -228,7 +256,9 @@ Les navigateurs n'autorisent Face ID (WebAuthn) que sur une adresse **HTTPS** ou
 
 | Problème | Solution |
 |---|---|
-| Client démo absent | `DEMO_COURRIEL` et `DEMO_MOT_DE_PASSE` absents du pod, ou mot de passe refusé (8 caractères, une lettre et un chiffre, sans la partie avant le @) : voir les journaux du pod |
+| Le pod redémarre en boucle, « SECRET_KEY est obligatoire » | La variable `SECRET_KEY` manque dans le Secret |
+| Client démo absent | `DEMO_COURRIEL` et `DEMO_MOT_DE_PASSE` absents du pod, ou mot de passe refusé (10 caractères, une lettre et un chiffre, pas trop courant, sans la partie avant le @) : voir les journaux du pod |
+| Code de vérification du courriel introuvable | Il est écrit dans le journal (`kubectl logs deploy/minibanque-web -n minibanque \| findstr COURRIEL`) ; avec `AFFICHER_CODE_COURRIEL=1`, il s'affiche aussi à l'écran |
 | Déconnexion à chaque rafraîchissement | `SECRET_KEY` différente selon les pods |
 | Bouton Face ID absent ou en erreur | Adresse ni HTTPS ni localhost : utiliser `port-forward` |
 | « La page a expiré pour votre sécurité » | Formulaire envoyé après la fin de la session : recommencer |
@@ -242,7 +272,9 @@ Les navigateurs n'autorisent Face ID (WebAuthn) que sur une adresse **HTTPS** ou
 - **Facultatif, dans Paramètres** :
   - **validation en deux étapes** : code d'une application d'authentification (Google Authenticator, Microsoft Authenticator…) après le mot de passe ;
   - **Face ID, Touch ID, empreinte ou Windows Hello** (clé d'accès WebAuthn) : permet de se connecter sans mot de passe. Le visage et l'empreinte ne quittent jamais l'appareil ; MiniBanque ne stocke qu'une clé publique.
-- Blocage de l'accès 15 minutes après 5 échecs, déconnexion après 15 minutes d'inactivité, changement de mot de passe qui ferme les autres sessions.
+- Blocage de l'accès 15 minutes après 5 échecs **depuis la même adresse IP** pour un même client (et après 20 échecs toutes adresses confondues) : un inconnu ne peut pas enfermer un client chez lui en tapant n'importe quoi. Déconnexion après 15 minutes d'inactivité, changement de mot de passe qui ferme les autres sessions.
+- **Chaque opération d'argent ne s'exécute qu'une fois** : son jeton est consommé en base avant l'action (table `jetons_operation`), donc un double clic ou le rejeu du même cookie ne la répète pas.
+- **Courriel vérifié** avant de recevoir de l'argent par Interac, mots de passe courants refusés, export CSV protégé contre l'injection de formules, `SECRET_KEY` obligatoire.
 - Jeton anti-CSRF sur tous les formulaires, cookie `HttpOnly` et `SameSite=Lax`, en-têtes de sécurité (CSP, `X-Frame-Options`, `no-store`), requêtes SQL paramétrées, secret de la validation en deux étapes chiffré en base.
 - Réponses Interac hachées en base, comme les mots de passe.
 
@@ -260,11 +292,24 @@ kubectl exec -it -n minibanque deploy/minibanque-web -- flask --app app changer-
 | `changer-mot-de-passe <courriel>` | Mot de passe oublié : en définit un nouveau (demandé à l'écran) et débloque l'accès |
 | `reinitialiser-securite <courriel>` | Téléphone perdu : retire la validation en deux étapes et Face ID, et débloque l'accès |
 
+## Tests
+
+```powershell
+# MySQL de test (jamais la vraie base : les tables de TEST_DB_NAME sont supprimées)
+$env:TEST_DB_HOST="127.0.0.1"; $env:TEST_DB_PORT="3306"; $env:TEST_DB_USER="minibanque"; $env:TEST_DB_PASSWORD="test"; $env:TEST_DB_NAME="minibanque_test"
+pip install -r app/requirements.txt pytest
+pytest tests
+```
+
+`tests/test_metier.py` (16 tests) couvre : deux virements simultanés (un seul passe), virement tout ou rien, confirmation envoyée trois fois en même temps (une seule exécution), intérêts de l'épargne et de la carte, courriel non vérifié, blocage par adresse IP, limites d'inscription et de chèques, `SECRET_KEY` obligatoire, fermeture de compte. `tests/parcours_navigateur.py` est le parcours complet dans Chrome (Playwright, voir son en-tête) ; il n'a pas été relancé après les dernières modifications.
+
 ## Limites connues (prototype)
 
 - Aucun vrai argent ni lien avec un vrai réseau : les virements Interac ne circulent qu'entre clients MiniBanque ; vers une autre adresse, ils restent en attente puis expirent après 30 jours.
-- Aucun courriel n'est envoyé (avis Interac, confirmation) : tout se voit dans l'application.
-- Les intérêts de l'épargne et de la carte de crédit ne sont pas calculés ; le paiement minimum et l'échéance sont indicatifs.
-- Les photos de chèque sont vérifiées (format, taille) puis jetées, sans lecture automatique du montant.
+- Aucun courriel n'est envoyé (avis Interac, code de vérification) : le code est écrit dans le journal de l'application, et affiché à l'écran si `AFFICHER_CODE_COURRIEL=1`. Quelqu'un peut réserver le courriel d'autrui à l'inscription (sans pouvoir recevoir d'Interac tant qu'il n'est pas vérifié) ; un vrai service libérerait les adresses non vérifiées.
+- Intérêts simplifiés : pas de période de grâce sur la carte de crédit ; le paiement minimum et l'échéance sont indicatifs. Ils sont calculés quand un compte est touché ou consulté, et chaque jour par le CronJob.
+- L'argent est fictif : 1 000 $ de bienvenue, et les chèques déposés ne sont pas vérifiés (photos contrôlées puis jetées, sans lecture du montant). Les limites (5 inscriptions par heure et par adresse, 5 000 $ de chèques par 24 h) freinent l'abus sans l'empêcher.
+- L'affichage de certaines pages déclenche des écritures (paiements échus, virements expirés, intérêts) : acceptable sans planificateur, mais en production seul le CronJob devrait le faire.
+- Le mot de passe de 10 caractères est un minimum pour un prototype ; une vraie banque exigerait aussi la vérification contre des fuites connues.
 - Pas de récupération du mot de passe par courriel : voir les commandes de soutien.
 - Interface conçue avec les skills UI/UX Pro Max et Frontend Design (voir `docs/design-system/MASTER.md`). Logo et couleurs originaux, aucun élément repris d'une vraie banque.

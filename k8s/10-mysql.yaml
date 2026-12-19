@@ -1,0 +1,80 @@
+# Base de données : un seul pod MySQL 8.0, données sur un volume persistant (survit à la suppression du pod).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mysql-data
+  namespace: minibanque
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mysql
+  namespace: minibanque
+  labels: { app: mysql }
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate            # un seul pod à la fois sur le volume (pas deux MySQL sur les mêmes fichiers)
+  selector:
+    matchLabels: { app: mysql }
+  template:
+    metadata:
+      labels: { app: mysql }
+    spec:
+      containers:
+        - name: mysql
+          image: mysql:8.0
+          ports:
+            - containerPort: 3306
+          env:
+            - name: MYSQL_DATABASE
+              valueFrom: { configMapKeyRef: { name: minibanque-config, key: DB_NAME } }
+            - name: MYSQL_USER
+              valueFrom: { configMapKeyRef: { name: minibanque-config, key: DB_USER } }
+            - name: MYSQL_PASSWORD
+              valueFrom: { secretKeyRef: { name: minibanque-secret, key: DB_PASSWORD } }
+            - name: MYSQL_ROOT_PASSWORD
+              valueFrom: { secretKeyRef: { name: minibanque-secret, key: MYSQL_ROOT_PASSWORD } }
+          volumeMounts:
+            - { name: donnees, mountPath: /var/lib/mysql }
+            - { name: init, mountPath: /docker-entrypoint-initdb.d, readOnly: true }
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "mysqladmin ping -h 127.0.0.1 -u root -p\"$MYSQL_ROOT_PASSWORD\" --silent"]
+            initialDelaySeconds: 15
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            exec:
+              command: ["sh", "-c", "mysqladmin ping -h 127.0.0.1 -u root -p\"$MYSQL_ROOT_PASSWORD\" --silent"]
+            initialDelaySeconds: 60
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 6
+          resources:
+            requests: { cpu: 100m, memory: 384Mi }
+            limits: { memory: 768Mi }
+      volumes:
+        - name: donnees
+          persistentVolumeClaim: { claimName: mysql-data }
+        - name: init                       # facultatif : l'application crée aussi ses tables au démarrage
+          configMap:
+            name: mysql-init
+            optional: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mysql                              # DB_HOST=mysql
+  namespace: minibanque
+  labels: { app: mysql }
+spec:
+  type: ClusterIP
+  selector: { app: mysql }
+  ports:
+    - { port: 3306, targetPort: 3306 }

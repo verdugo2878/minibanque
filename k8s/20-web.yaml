@@ -1,0 +1,63 @@
+# Frontend Flask : au moins 2 pods, remplacés automatiquement s'ils tombent, nombre ajusté par le HPA (30-hpa.yaml).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: minibanque-web
+  namespace: minibanque
+  labels: { app: minibanque-web }
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }     # pas d'interruption pendant une mise à jour
+  selector:
+    matchLabels: { app: minibanque-web }
+  template:
+    metadata:
+      labels: { app: minibanque-web }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+      containers:
+        - name: web
+          image: IMAGE_A_REMPLACER                       # remplacé par scripts/deployer.ps1 (<compte>/minibanque-web:<version>)
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8000
+          envFrom:
+            - configMapRef: { name: minibanque-config }
+          env:
+            - name: DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: minibanque-secret, key: DB_PASSWORD } }
+            - name: SECRET_KEY                           # la même sur tous les pods (sessions signées)
+              valueFrom: { secretKeyRef: { name: minibanque-secret, key: SECRET_KEY } }
+            - name: DEMO_COURRIEL
+              valueFrom: { secretKeyRef: { name: minibanque-secret, key: DEMO_COURRIEL, optional: true } }
+            - name: DEMO_MOT_DE_PASSE
+              valueFrom: { secretKeyRef: { name: minibanque-secret, key: DEMO_MOT_DE_PASSE, optional: true } }
+          livenessProbe:                                 # le processus répond-il ?
+            httpGet: { path: /health, port: 8000 }
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          readinessProbe:                                # MySQL répond-il ? sinon le pod sort du Service (503)
+            httpGet: { path: /ready, port: 8000 }
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }       # la cible du HPA (50 %) se calcule sur cette demande
+            limits: { cpu: 500m, memory: 384Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: minibanque-web
+  namespace: minibanque
+  labels: { app: minibanque-web }
+spec:
+  type: NodePort
+  selector: { app: minibanque-web }
+  ports:
+    - { port: 8000, targetPort: 8000, nodePort: 30080 }

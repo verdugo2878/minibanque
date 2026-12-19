@@ -1,0 +1,33 @@
+# Tâches quotidiennes : paiements de factures prévus, virements Interac expirés, intérêts du mois.
+# (L'application les fait aussi à l'affichage ; ce CronJob garantit qu'elles se font même sans visite.)
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: minibanque-taches
+  namespace: minibanque
+spec:
+  schedule: "10 4 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        spec:
+          restartPolicy: OnFailure
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+          containers:
+            - name: taches
+              image: IMAGE_A_REMPLACER
+              imagePullPolicy: IfNotPresent
+              command: ["flask", "--app", "app", "traiter-taches"]
+              envFrom:
+                - configMapRef: { name: minibanque-config }
+              env:
+                - name: DB_PASSWORD
+                  valueFrom: { secretKeyRef: { name: minibanque-secret, key: DB_PASSWORD } }
+                - name: SECRET_KEY
+                  valueFrom: { secretKeyRef: { name: minibanque-secret, key: SECRET_KEY } }

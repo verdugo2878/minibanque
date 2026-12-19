@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% from "_macros.html" import erreur_champ, attrs_champ with context %}
+{% block titre %}Vérifier mon courriel{% endblock %}
+
+{% block bandeau %}
+<p class="bandeau-sur"><a href="{{ url_for('parametres') }}">Paramètres</a> / Coordonnées</p>
+<h1 id="titre-page">Vérifier mon courriel</h1>
+<p class="bandeau-sous">Pour recevoir des virements Interac, nous devons confirmer que {{ c.courriel }} est bien à vous.</p>
+{% endblock %}
+
+{% block contenu %}
+<div class="colonne-etroite">
+  <section class="bloc" aria-labelledby="t-code-courriel">
+    <div class="bloc-tete"><h2 id="t-code-courriel">Saisissez le code reçu</h2></div>
+    <p class="note">Un code à 6 chiffres a été envoyé à <strong>{{ c.courriel }}</strong>. Il est valable 15 minutes.
+      MiniBanque est un prototype : le courriel est simulé, le code est écrit dans le journal de l'application
+      (<code>kubectl logs</code> ou <code>docker compose logs web</code>).</p>
+    <form class="formulaire" method="post" action="{{ url_for('auth.courriel') }}" data-envoi="Vérification…">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="champ">
+        <label for="code">Code à 6 chiffres</label>
+        <input id="code" class="champ-code" name="code" type="text" inputmode="numeric" pattern="[0-9 ]{6,7}" maxlength="7"
+               autocomplete="one-time-code" required autofocus{{ attrs_champ('code') }}>
+        {{ erreur_champ('code') }}
+      </div>
+      <div class="actions">
+        <button type="submit" class="btn btn-primaire">Vérifier</button>
+        <a class="btn btn-discret" href="{{ url_for('parametres') }}#coordonnees">Plus tard</a>
+      </div>
+    </form>
+    <form class="formulaire compact" method="post" action="{{ url_for('auth.courriel') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="renvoyer">
+      <button type="submit" class="lien-bouton">Je n'ai pas reçu le code : en envoyer un nouveau</button>
+    </form>
+  </section>
+</div>
+{% endblock %}

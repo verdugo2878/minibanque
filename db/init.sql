@@ -23,6 +23,10 @@ CREATE TABLE IF NOT EXISTS clients (
   derniere_connexion  DATETIME     NULL,
   autodepot_compte_id INT          NULL,
   carte_verrouillee   TINYINT(1)   NOT NULL DEFAULT 0,
+  courriel_verifie    TINYINT(1)   NOT NULL DEFAULT 0,   -- 1 une fois le code reçu par courriel saisi
+  code_courriel       VARCHAR(255) NULL,                 -- code de vérification (haché)
+  code_courriel_exp   DATETIME     NULL,
+  code_courriel_essais INT         NOT NULL DEFAULT 0,
   date_creation       DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -41,6 +45,8 @@ CREATE TABLE IF NOT EXISTS comptes_bancaires (
   statut         ENUM('OUVERT','FERME') NOT NULL DEFAULT 'OUVERT',
   date_ouverture DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
   date_fermeture DATETIME      NULL,
+  interets_courus DECIMAL(14,6) NOT NULL DEFAULT 0,   -- intérêts du mois en cours, versés le 1er du mois
+  maj_interets   DATE          NULL,                  -- dernier jour pour lequel les intérêts sont comptés
   FOREIGN KEY (client_id) REFERENCES clients(id) ON DELETE CASCADE,
   INDEX idx_comptes_client (client_id, statut)
 );
@@ -159,5 +165,23 @@ CREATE TABLE IF NOT EXISTS journal_connexions (
   adresse_ip  VARCHAR(45)  NOT NULL DEFAULT '',
   date_evt    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   INDEX idx_journal_client (client_id, date_evt),
+  FOREIGN KEY (client_id) REFERENCES clients(id) ON DELETE CASCADE
+);
+
+-- Essais de connexion ratés, par client et par adresse IP (blocage 15 min après 5 échecs depuis la même adresse)
+CREATE TABLE IF NOT EXISTS tentatives_connexion (
+  client_id     INT         NOT NULL,
+  adresse_ip    VARCHAR(45) NOT NULL,
+  echecs        INT         NOT NULL DEFAULT 0,
+  verrou_jusqua DATETIME    NULL,
+  PRIMARY KEY (client_id, adresse_ip),
+  FOREIGN KEY (client_id) REFERENCES clients(id) ON DELETE CASCADE
+);
+
+-- Opérations d'argent déjà lancées : un jeton ne sert qu'une fois (pas d'exécution en double)
+CREATE TABLE IF NOT EXISTS jetons_operation (
+  jeton     CHAR(16) NOT NULL PRIMARY KEY,
+  client_id INT      NOT NULL,
+  date_op   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (client_id) REFERENCES clients(id) ON DELETE CASCADE
 );

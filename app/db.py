@@ -105,6 +105,10 @@ SCHEMA = [
       derniere_connexion  DATETIME     NULL,
       autodepot_compte_id INT          NULL,
       carte_verrouillee   TINYINT(1)   NOT NULL DEFAULT 0,
+      courriel_verifie    TINYINT(1)   NOT NULL DEFAULT 0,
+      code_courriel       VARCHAR(255) NULL,
+      code_courriel_exp   DATETIME     NULL,
+      code_courriel_essais INT         NOT NULL DEFAULT 0,
       date_creation       DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP
     )""",
     # Comptes chèques, comptes d'épargne et cartes de crédit
@@ -122,6 +126,8 @@ SCHEMA = [
       statut         ENUM('OUVERT','FERME') NOT NULL DEFAULT 'OUVERT',
       date_ouverture DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
       date_fermeture DATETIME      NULL,
+      interets_courus DECIMAL(14,6) NOT NULL DEFAULT 0,
+      maj_interets   DATE          NULL,
       FOREIGN KEY (client_id) REFERENCES clients(id) ON DELETE CASCADE,
       INDEX idx_comptes_client (client_id, statut)
     )""",
@@ -234,6 +240,33 @@ SCHEMA = [
       INDEX idx_journal_client (client_id, date_evt),
       FOREIGN KEY (client_id) REFERENCES clients(id) ON DELETE CASCADE
     )""",
+    # Blocage des essais de connexion par client ET par adresse IP : un inconnu ne peut pas verrouiller
+    # le compte d'un autre client depuis une autre adresse.
+    """CREATE TABLE IF NOT EXISTS tentatives_connexion (
+      client_id     INT         NOT NULL,
+      adresse_ip    VARCHAR(45) NOT NULL,
+      echecs        INT         NOT NULL DEFAULT 0,
+      verrou_jusqua DATETIME    NULL,
+      PRIMARY KEY (client_id, adresse_ip),
+      FOREIGN KEY (client_id) REFERENCES clients(id) ON DELETE CASCADE
+    )""",
+    # Jetons des opérations d'argent déjà lancées : empêche l'exécution en double (double clic, rejeu).
+    """CREATE TABLE IF NOT EXISTS jetons_operation (
+      jeton     CHAR(16) NOT NULL PRIMARY KEY,
+      client_id INT      NOT NULL,
+      date_op   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (client_id) REFERENCES clients(id) ON DELETE CASCADE
+    )""",
+]
+
+# Colonnes ajoutées après la 2.0 : ajoutées aussi aux bases qui existent déjà.
+COLONNES = [
+    ("clients", "courriel_verifie", "TINYINT(1) NOT NULL DEFAULT 0"),
+    ("clients", "code_courriel", "VARCHAR(255) NULL"),
+    ("clients", "code_courriel_exp", "DATETIME NULL"),
+    ("clients", "code_courriel_essais", "INT NOT NULL DEFAULT 0"),
+    ("comptes_bancaires", "interets_courus", "DECIMAL(14,6) NOT NULL DEFAULT 0"),
+    ("comptes_bancaires", "maj_interets", "DATE NULL"),
 ]
 _schema_ok = False
 
@@ -247,5 +280,14 @@ def assurer_schema():
     with base.cursor() as cur:
         for sql in SCHEMA:
             cur.execute(sql)
+        for table, colonne, definition in COLONNES:
+            cur.execute("SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() "
+                        "AND TABLE_NAME = %s AND COLUMN_NAME = %s", (table, colonne))
+            if not cur.fetchone():
+                try:
+                    cur.execute(f"ALTER TABLE {table} ADD COLUMN {colonne} {definition}")
+                except pymysql.err.OperationalError as e:     # un autre pod l'a ajoutée entre-temps
+                    if e.args[0] != 1060:
+                        raise
     base.commit()
     _schema_ok = True

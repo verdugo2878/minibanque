@@ -1,12 +1,13 @@
 """Test de bout en bout de MiniBanque 2.0 (Playwright + Chrome).
 
-Prérequis : application lancée avec DEMO_COURRIEL=demo@minibanque.ca et DEMO_MOT_DE_PASSE=Banque2026,
+Prérequis : application lancée avec DEMO_COURRIEL=demo@minibanque.ca, DEMO_MOT_DE_PASSE=Banque2026 et
+AFFICHER_CODE_COURRIEL=1 (le code de vérification du courriel est alors affiché à l'écran),
 pip install playwright pyotp && playwright install chromium.
 Lancer : python tests/test_parcours.py   (MINIBANQUE_URL pour une autre adresse ; localhost pour Face ID)
 """
 import os, re, sys, time, datetime, pyotp
 from playwright.sync_api import sync_playwright
-B = os.environ.get("MINIBANQUE_URL", "http://localhost:8000"); CAP = os.environ.get("CAPTURES", "/tmp/") ; T = os.path.dirname(os.path.abspath(__file__)) + "/"
+B = os.environ.get("MINIBANQUE_URL", "http://localhost:8000"); CAP = os.environ.get("CAPTURES", __import__("tempfile").gettempdir() + os.sep) ; T = os.path.dirname(os.path.abspath(__file__)) + "/"
 def ok(c, m):
     print(("OK   " if c else "ÉCHEC ") + m)
     if not c: raise SystemExit(1)
@@ -23,8 +24,10 @@ def confirmer(p):
 U = f"guy{int(time.time())}@exemple.ca"
 # Le client démo ne doit pas avoir le dépôt automatique au départ (sinon pas de question de sécurité).
 import subprocess
-subprocess.run(["sudo", "mysql", "minibanque", "-e", "UPDATE clients SET autodepot_compte_id = NULL WHERE courriel = 'demo@minibanque.ca'"],
-               check=False, capture_output=True)
+# MINIBANQUE_SQL = commande qui lit le SQL sur son entrée standard (ex. « mysql -uminibanque -p... minibanque »).
+if os.environ.get("MINIBANQUE_SQL"):
+    subprocess.run(os.environ["MINIBANQUE_SQL"].split(), input="UPDATE clients SET autodepot_compte_id = NULL WHERE courriel = 'demo@minibanque.ca'",
+                   text=True, check=False, capture_output=True)
 
 with sync_playwright() as pw:
     nav = pw.chromium.launch(args=["--no-sandbox"])
@@ -43,6 +46,9 @@ with sync_playwright() as pw:
     p.fill("#date_naissance", "1996-03-15"); p.fill("#mot_de_passe", "Secret2026"); p.fill("#confirmation", "Secret2026"); p.click("form button[type=submit]")
     p.wait_for_url(B + "/")
     ok("Bienvenue chez MiniBanque" in msg(p) and "1 000,00" in msg(p), "inscription -> compte chèques avec 1 000 $ de bienvenue")
+    code = re.search(r"code de vérification est (\d{6})", msg(p)); ok(code, "code de vérification du courriel affiché (courriel simulé)")
+    p.goto(B + "/parametres/courriel"); p.fill("#code", code.group(1)); p.click("form button.btn-primaire")
+    ok("Courriel vérifié" in msg(p), "courriel vérifié par code")
     p.screenshot(path=CAP + "03_accueil_nouveau.png", full_page=True)
 
     # --- Ouvrir épargne et carte

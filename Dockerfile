@@ -16,7 +16,7 @@ RUN pip install -r requirements.txt
 # Code de l'application.
 COPY app/ .
 
-# Exécution sans root (exigence NF6 du cahier des charges).
+# Exécution sans root (exigence de sécurité NF6 du cahier des charges).
 RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin minibanque
 USER 10001
 

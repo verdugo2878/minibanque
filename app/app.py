@@ -3,7 +3,8 @@
 Configuration par variables d'environnement :
 DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD, SECRET_KEY, APP_VERSION,
 facultatives : DEMO_COURRIEL, DEMO_MOT_DE_PASSE, BONUS_BIENVENUE, COOKIE_SECURISE,
-SESSION_INACTIVITE_MINUTES, WEBAUTHN_RP_ID, WEBAUTHN_ORIGIN.
+SESSION_INACTIVITE_MINUTES, WEBAUTHN_RP_ID, WEBAUTHN_ORIGIN, PROXIES_DE_CONFIANCE, AFFICHER_CODE_COURRIEL,
+INSCRIPTIONS_PAR_HEURE, MINIBANQUE_DEV (1 = développement : clé secrète par défaut et mode debug permis).
 
 Toutes les pages demandent une connexion, sauf l'inscription, la connexion, /health et /ready.
 Chaque opération d'argent suit trois étapes : saisie, vérification, confirmation (reçu).
@@ -21,6 +22,7 @@ import pymysql
 from flask import (Flask, Response, abort, flash, g, get_flashed_messages, jsonify, redirect, render_template,
                    request, session, url_for)
 from flask_wtf.csrf import CSRFError, CSRFProtect
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 import auth
 import banque
@@ -28,7 +30,17 @@ import db
 from db import ErreurMetier
 
 app = Flask(__name__)
-app.secret_key = os.environ.get("SECRET_KEY", "dev-uniquement-a-changer")
+DEV = os.environ.get("MINIBANQUE_DEV", "0") == "1"
+app.secret_key = os.environ.get("SECRET_KEY") or ("dev-uniquement-a-changer" if DEV else None)
+if not app.secret_key:
+    # Sans clé secrète, n'importe qui pourrait fabriquer une session : on refuse de démarrer.
+    raise RuntimeError("SECRET_KEY est obligatoire (python -c \"import secrets; print(secrets.token_hex(32))\"). "
+                       "Pour un essai local seulement : MINIBANQUE_DEV=1.")
+# Derrière un Ingress ou un répartiteur : nombre de proxys de confiance (0 = aucun). Sert à lire la vraie
+# adresse IP du client (journal, blocage par IP). Ne jamais le régler au-delà du nombre réel de proxys.
+_proxys = int(os.environ.get("PROXIES_DE_CONFIANCE", "0"))
+if _proxys:
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=_proxys, x_proto=_proxys, x_host=_proxys)
 app.config.update(
     SESSION_COOKIE_NAME="minibanque_session",
     SESSION_COOKIE_HTTPONLY=True,
@@ -195,11 +207,22 @@ def operation(nom, gabarit, preparer, executer, resume, contexte, fichiers=False
                 return redirect(request.path)
             if etape == "modifier":
                 return render_template(gabarit, form=attente["form"], **contexte())
+            # Le jeton est consommé en base AVANT d'agir : deux envois simultanés (double clic, rejeu du même
+            # cookie de session) ne peuvent pas exécuter l'opération deux fois.
+            try:
+                db.ecrire("INSERT INTO jetons_operation (jeton, client_id) VALUES (%s, %s)", (attente["jeton"], g.client["id"]))
+            except pymysql.err.IntegrityError:
+                flash("Cette opération a déjà été envoyée : vérifiez vos comptes avant de la refaire.", "erreur")
+                return redirect(url_for("accueil"))
             try:
                 recu = executer(g.client, attente["form"])
             except ErreurMetier as e:
+                db.ecrire("DELETE FROM jetons_operation WHERE jeton = %s", (attente["jeton"],))   # refus : on peut corriger
                 signaler(e)
                 return render_template(gabarit, form=attente["form"], **contexte()), 400
+            except Exception:
+                db.ecrire("DELETE FROM jetons_operation WHERE jeton = %s", (attente["jeton"],))
+                raise
             session.pop("attente", None)
             session["recu"] = recu
             return redirect(url_for("recu"))
@@ -209,7 +232,7 @@ def operation(nom, gabarit, preparer, executer, resume, contexte, fichiers=False
         except ErreurMetier as e:
             signaler(e)
             return render_template(gabarit, form=form, **contexte()), 400
-        jeton = secrets.token_hex(8)
+        jeton = secrets.token_hex(8)      # 16 caractères
         session["attente"] = {"nom": nom, "form": form, "jeton": jeton}
         titre, lignes, note = resume(p)
         return render_template("verifier.html", titre=titre, lignes=lignes, note=note, jeton=jeton,
@@ -233,6 +256,7 @@ def accueil():
     c = g.client
     banque.traiter_echeances(c["id"])
     banque.expirer_interac()
+    banque.mettre_a_jour_interets(c["id"])
     s = banque.synthese(c["id"])
     prevus = [p for p in banque.paiements(c["id"]) if p["statut"] == "PREVU"][:3]
     return render_template("accueil.html", page="comptes", s=s, recents=banque.mouvements_recents(c["id"], 6),
@@ -244,6 +268,8 @@ def detail_compte(compte_id):
     c = banque.compte(g.client["id"], compte_id)
     if c is None:
         abort(404)
+    banque.mettre_a_jour_interets(g.client["id"])
+    c = banque.compte(g.client["id"], compte_id)
     f = {k: request.args.get(k, "").strip() for k in ("q", "du", "au", "sens")}
     try:
         du = date.fromisoformat(f["du"]) if f["du"] else None
@@ -259,13 +285,19 @@ def detail_compte(compte_id):
                            autres=[a for a in banque.comptes(g.client["id"]) if a["id"] != c["id"]])
 
 
+def _cellule_csv(texte):
+    """Évite l'injection de formule dans Excel : une cellule ne doit pas commencer par = + - @."""
+    texte = str(texte or "")
+    return "'" + texte if texte[:1] in ("=", "+", "-", "@", "\t", "\r") else texte
+
+
 def _csv(ops, nom):
     sortie = io.StringIO()
     w = csv.writer(sortie, delimiter=";")
     w.writerow(["Date", "Compte", "Description", "Référence", "Débit", "Crédit", "Solde après"])
     for m in ops:
         montant = f"{m['montant']:.2f}".replace(".", ",")
-        w.writerow([m["date_op"].strftime("%Y-%m-%d %H:%M"), m["numero"], m["description"], m["reference"],
+        w.writerow([m["date_op"].strftime("%Y-%m-%d %H:%M"), m["numero"], _cellule_csv(m["description"]), m["reference"],
                     montant if m["sens"] == "D" else "", montant if m["sens"] == "C" else "",
                     f"{m['solde_apres']:.2f}".replace(".", ",")])
     return Response("\ufeff" + sortie.getvalue(), mimetype="text/csv",
@@ -623,5 +655,13 @@ def plus():
     return render_template("plus.html", page="plus")
 
 
+@app.cli.command("traiter-taches")
+def traiter_taches():
+    """Tâches quotidiennes (CronJob) : paiements prévus, virements Interac expirés, intérêts du mois."""
+    db.assurer_schema()
+    banque.traiter_taches()
+    print("Tâches terminées.")
+
+
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=8000, debug=True)
+    app.run(host="0.0.0.0", port=8000, debug=DEV)

@@ -75,6 +75,13 @@
     {% endfor %}
   {% endwith %}
 
+  {% if client and not client.courriel_verifie and request.endpoint != 'auth.courriel' %}
+    <div class="message erreur" role="status">
+      {{ icone('alerte') }}<span>Votre courriel n'est pas vérifié : vous ne pouvez pas encore recevoir de virements Interac.
+      <a href="{{ url_for('auth.courriel') }}">Le vérifier maintenant</a></span>
+    </div>
+  {% endif %}
+
   {% block contenu %}{% endblock %}
 </main>
 

@@ -6,7 +6,10 @@
     * validation en deux étapes (code d'une application d'authentification, TOTP) ;
     * Face ID, Touch ID, empreinte ou Windows Hello (clé d'accès WebAuthn), qui permet aussi de se
       connecter directement, sans mot de passe, comme dans les applications des grandes banques.
-- Blocage 15 min après 5 échecs, déconnexion après 15 min d'inactivité, jeton anti-CSRF.
+- Blocage 15 min après 5 échecs depuis la même adresse IP pour un même client (et après 20 échecs au total
+  pour le client) : un inconnu ne peut pas verrouiller le compte d'un autre depuis chez lui.
+- Le courriel doit être vérifié (code à 6 chiffres) avant de recevoir des virements Interac.
+- Déconnexion après 15 min d'inactivité, jeton anti-CSRF.
 """
 import base64
 import hashlib
@@ -26,8 +29,8 @@ import pyotp
 import qrcode
 import qrcode.image.svg
 from cryptography.fernet import Fernet, InvalidToken
-from flask import (Blueprint, current_app, flash, g, jsonify, redirect, render_template, request,
-                   session, url_for)
+from flask import (Blueprint, current_app, flash, g, has_request_context, jsonify, redirect, render_template,
+                   request, session, url_for)
 from markupsafe import Markup
 from webauthn import (generate_authentication_options, generate_registration_options, options_to_json,
                       verify_authentication_response, verify_registration_response)
@@ -41,11 +44,16 @@ from db import ErreurMetier
 
 bp = Blueprint("auth", __name__, cli_group=None)
 
-ESSAIS_MAX = int(os.environ.get("AUTH_ESSAIS_MAX", "5"))
+ESSAIS_MAX = int(os.environ.get("AUTH_ESSAIS_MAX", "5"))            # échecs avant blocage, par client et par adresse IP
+ESSAIS_COMPTE_MAX = int(os.environ.get("AUTH_ESSAIS_COMPTE_MAX", "20"))   # échecs avant blocage, toutes adresses confondues
 VERROU_MINUTES = int(os.environ.get("AUTH_VERROU_MINUTES", "15"))
 INACTIVITE_MINUTES = int(os.environ.get("SESSION_INACTIVITE_MINUTES", "15"))
 ETAPE2_SECONDES = 300
-MDP_MIN = 8
+MDP_MIN = 10
+CODE_COURRIEL_MINUTES = 15
+CODE_COURRIEL_ESSAIS = 5
+MDP_COURANTS = {"motdepasse", "password", "azerty", "azertyuiop", "qwerty", "qwertyuiop", "minibanque", "bienvenue",
+                "administrateur", "soleil", "canada", "quebec", "montreal", "motdepasse"}
 BONUS_BIENVENUE = Decimal(os.environ.get("BONUS_BIENVENUE", "1000"))
 
 PUBLIQUES = {"health", "ready", "static", "auth.connexion", "auth.inscription", "auth.verification",
@@ -75,8 +83,19 @@ def dechiffrer(texte):
 
 # ---------- Clients ----------
 
+def _ip():
+    return ((request.remote_addr if has_request_context() else "") or "")[:45]
+
+
 def get_client(cid):
-    return db.un("SELECT *, (verrou_jusqua IS NOT NULL AND verrou_jusqua > NOW()) AS verrouille FROM clients WHERE id = %s", (cid,))
+    """Le client, avec `verrouille` vrai si son accès est bloqué (au total, ou depuis cette adresse IP)."""
+    return db.un(
+        "SELECT cl.*, ((cl.verrou_jusqua IS NOT NULL AND cl.verrou_jusqua > NOW()) OR EXISTS ("
+        "SELECT 1 FROM tentatives_connexion t WHERE t.client_id = cl.id AND t.adresse_ip = %s "
+        "AND t.verrou_jusqua IS NOT NULL AND t.verrou_jusqua > NOW())) AS verrouille, "
+        "(cl.code_courriel_exp IS NOT NULL AND cl.code_courriel_exp > NOW()) AS code_actif, "
+        "COALESCE(TIMESTAMPDIFF(SECOND, NOW(), cl.code_courriel_exp), 0) AS code_reste "
+        "FROM clients cl WHERE cl.id = %s", (_ip(), cid))
 
 
 def cles_de(cid):
@@ -98,6 +117,8 @@ def valider_mot_de_passe(mdp, courriel="", champ="mot_de_passe"):
         raise ErreurMetier("Le mot de passe dépasse 128 caractères.", champ)
     if not (re.search(r"[A-Za-zÀ-ÿ]", mdp) and re.search(r"\d", mdp)):
         raise ErreurMetier("Le mot de passe doit contenir au moins une lettre et un chiffre.", champ)
+    if re.sub(r"[\d\W_]+", "", mdp.lower()) in MDP_COURANTS:
+        raise ErreurMetier("Ce mot de passe est trop courant : choisissez-en un plus original.", champ)
     local = courriel.split("@")[0].lower()
     if len(local) >= 4 and local in mdp.lower():
         raise ErreurMetier("Le mot de passe ne doit pas contenir votre courriel.", champ)
@@ -106,7 +127,7 @@ def valider_mot_de_passe(mdp, courriel="", champ="mot_de_passe"):
 NOM = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿ' -]{1,50}")
 
 
-def creer_client(form, bonus=BONUS_BIENVENUE):
+def creer_client(form, bonus=BONUS_BIENVENUE, verifie=False):
     """Inscription : client + carte client + compte chèques (avec un dépôt de bienvenue de démonstration)."""
     prenom = re.sub(r"\s+", " ", form.get("prenom", "")).strip()
     nom = re.sub(r"\s+", " ", form.get("nom", "")).strip()
@@ -138,8 +159,9 @@ def creer_client(form, bonus=BONUS_BIENVENUE):
 
     def faire(cur):
         cur.execute("INSERT INTO clients (prenom, nom, courriel, telephone, date_naissance, numero_carte, mot_de_passe, "
-                    "jeton_session) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
-                    (prenom, nom, courriel, telephone, naissance, carte, generate_password_hash(mdp), secrets.token_hex(16)))
+                    "jeton_session, courriel_verifie) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                    (prenom, nom, courriel, telephone, naissance, carte, generate_password_hash(mdp), secrets.token_hex(16),
+                     1 if verifie else 0))
         cid = cur.lastrowid
         cheques = banque.creer_compte(cur, cid, "CHEQUES")
         if bonus > 0:
@@ -167,7 +189,7 @@ def assurer_demo():
     try:
         cid = creer_client({"prenom": "Alex", "nom": "Démo", "courriel": courriel, "telephone": "418 555-0100",
                             "date_naissance": "1995-05-12", "mot_de_passe": mdp, "confirmation": mdp, "conditions": "1"},
-                           bonus=Decimal("2500"))
+                           bonus=Decimal("2500"), verifie=True)
     except ErreurMetier as e:
         current_app.logger.warning("Client de démonstration non créé : %s", e)
         return
@@ -200,21 +222,29 @@ def _ouvrir_session(c, methode):
     session["jeton"] = c["jeton_session"]
     session["vu"] = int(time.time())
     db.ecrire("UPDATE clients SET echecs = 0, verrou_jusqua = NULL, derniere_connexion = NOW() WHERE id = %s", (c["id"],))
+    db.ecrire("DELETE FROM tentatives_connexion WHERE client_id = %s AND adresse_ip = %s", (c["id"], _ip()))
     journaliser(c["id"], "connexion", methode)
     return suite if _suite_sure(suite) else url_for("accueil")
 
 
 def _echec(c, evenement):
-    db.ecrire("UPDATE clients SET echecs = echecs + 1, "
+    """Compte un échec pour (client, adresse IP) et pour le client ; bloque l'accès au seuil."""
+    expire = "verrou_jusqua IS NOT NULL AND verrou_jusqua <= NOW()"
+    db.ecrire("INSERT INTO tentatives_connexion (client_id, adresse_ip, echecs) VALUES (%s, %s, 1) "
+              "ON DUPLICATE KEY UPDATE echecs = IF(" + expire + ", 1, echecs + 1), "
+              "verrou_jusqua = IF(echecs >= %s, NOW() + INTERVAL %s MINUTE, verrou_jusqua)",
+              (c["id"], _ip(), ESSAIS_MAX, VERROU_MINUTES))
+    db.ecrire("UPDATE clients SET echecs = IF(" + expire + ", 1, echecs + 1), "
               "verrou_jusqua = IF(echecs >= %s, NOW() + INTERVAL %s MINUTE, verrou_jusqua) WHERE id = %s",
-              (ESSAIS_MAX, VERROU_MINUTES, c["id"]))
+              (ESSAIS_COMPTE_MAX, VERROU_MINUTES, c["id"]))
     journaliser(c["id"], evenement)
     c = get_client(c["id"])
     if c["verrouille"]:
         journaliser(c["id"], "acces_bloque", f"{VERROU_MINUTES} min")
-        return f"Trop d'essais. Par sécurité, votre accès est bloqué pendant {VERROU_MINUTES} minutes."
-    reste = ESSAIS_MAX - c["echecs"]
-    return f"Il reste {reste} essai{'s' if reste > 1 else ''} avant le blocage temporaire de votre accès." if reste <= 3 else None
+        return f"Trop d'essais. Par sécurité, l'accès est bloqué pendant {VERROU_MINUTES} minutes depuis cette adresse."
+    ligne = db.un("SELECT echecs FROM tentatives_connexion WHERE client_id = %s AND adresse_ip = %s", (c["id"], _ip()))
+    reste = ESSAIS_MAX - (ligne["echecs"] if ligne else 0)
+    return f"Il reste {reste} essai{'s' if reste > 1 else ''} avant le blocage temporaire de l'accès." if reste <= 3 else None
 
 
 def _etape2():
@@ -271,6 +301,11 @@ def inscription():
     if request.method == "POST":
         form = request.form.to_dict()
         try:
+            maxi = int(os.environ.get("INSCRIPTIONS_PAR_HEURE", "5"))
+            recentes = db.un("SELECT COUNT(*) AS n FROM journal_connexions WHERE evenement = 'inscription' "
+                             "AND adresse_ip = %s AND date_evt > NOW() - INTERVAL 1 HOUR", (_ip(),))["n"]
+            if maxi and recentes >= maxi:
+                raise ErreurMetier("Trop d'inscriptions depuis cette adresse. Réessayez dans une heure.")
             cid = creer_client(form)
         except ErreurMetier as e:
             _signaler(e)
@@ -280,9 +315,54 @@ def inscription():
         c = get_client(cid)
         journaliser(cid, "inscription")
         _ouvrir_session(c, "inscription")
+        envoyer_code_courriel(c)
         session["bienvenue"] = True
         return redirect(url_for("accueil"))
     return render_template("auth/inscription.html", form=form, mdp_min=MDP_MIN)
+
+
+# ---------- Vérification du courriel ----------
+# MiniBanque n'envoie pas de vrais courriels : la « boîte aux lettres » est le journal de l'application
+# (kubectl logs ...). Avec AFFICHER_CODE_COURRIEL=1, le code est aussi affiché à l'écran (démonstration).
+
+def envoyer_code_courriel(c):
+    code = f"{secrets.randbelow(10 ** 6):06d}"
+    db.ecrire("UPDATE clients SET code_courriel = %s, code_courriel_exp = NOW() + INTERVAL %s MINUTE, "
+              "code_courriel_essais = 0 WHERE id = %s", (generate_password_hash(code), CODE_COURRIEL_MINUTES, c["id"]))
+    current_app.logger.warning("[COURRIEL SIMULÉ] À %s : code de vérification %s (valide %s min)",
+                               c["courriel"], code, CODE_COURRIEL_MINUTES)
+    if os.environ.get("AFFICHER_CODE_COURRIEL", "0") == "1":
+        flash(f"Courriel simulé : votre code de vérification est {code}.", "succes")
+    return code
+
+
+@bp.route("/parametres/courriel", methods=["GET", "POST"])
+def courriel():
+    c = g.client
+    if c["courriel_verifie"]:
+        return redirect(url_for("parametres") + "#coordonnees")
+    if request.method == "POST":
+        if request.form.get("action") == "renvoyer":
+            if c["code_actif"] and c["code_reste"] > CODE_COURRIEL_MINUTES * 60 - 60:
+                flash("Un code vient d'être envoyé : attendez une minute avant d'en demander un autre.", "erreur")
+            else:
+                envoyer_code_courriel(c)
+                flash(f"Un nouveau code est envoyé à {c['courriel']}.", "succes")
+            return redirect(url_for("auth.courriel"))
+        code = re.sub(r"\s", "", request.form.get("code", ""))
+        valide = bool(c["code_courriel"] and c["code_actif"] and c["code_courriel_essais"] < CODE_COURRIEL_ESSAIS)
+        if valide and check_password_hash(c["code_courriel"], code):
+            db.ecrire("UPDATE clients SET courriel_verifie = 1, code_courriel = NULL, code_courriel_exp = NULL WHERE id = %s",
+                      (c["id"],))
+            journaliser(c["id"], "courriel_verifie")
+            flash("Courriel vérifié : vous pouvez maintenant recevoir des virements Interac.", "succes")
+            return redirect(url_for("parametres") + "#coordonnees")
+        if valide:
+            db.ecrire("UPDATE clients SET code_courriel_essais = code_courriel_essais + 1 WHERE id = %s", (c["id"],))
+            _signaler(ErreurMetier("Ce code ne correspond pas. Vérifiez-le et réessayez.", "code"))
+        else:
+            _signaler(ErreurMetier("Ce code a expiré ou a été essayé trop de fois : demandez-en un nouveau.", "code"))
+    return render_template("auth/courriel.html", page="parametres", c=c)
 
 
 # ---------- Connexion ----------
@@ -306,7 +386,7 @@ def connexion():
             flash("Courriel, numéro de carte ou mot de passe incorrect.", "erreur")
         elif c["verrouille"]:
             check_password_hash(_HACHE_FACTICE, mdp)
-            flash(f"Trop d'essais. Par sécurité, votre accès est bloqué pendant {VERROU_MINUTES} minutes au plus.", "erreur")
+            flash(f"Trop d'essais. Par sécurité, l'accès est bloqué pendant {VERROU_MINUTES} minutes au plus depuis cette adresse.", "erreur")
         elif not check_password_hash(c["mot_de_passe"], mdp):
             flash("Courriel, numéro de carte ou mot de passe incorrect.", "erreur")
             avis = _echec(c, "mot_de_passe_incorrect")
@@ -585,6 +665,7 @@ def _client_cli(courriel):
 def changer_mdp_cli(courriel):
     """Mot de passe oublié : en définit un nouveau et débloque l'accès."""
     c = _client_cli(courriel)
+    db.ecrire("DELETE FROM tentatives_connexion WHERE client_id = %s", (c["id"],))
     db.ecrire("UPDATE clients SET mot_de_passe = %s, echecs = 0, verrou_jusqua = NULL, jeton_session = %s WHERE id = %s",
               (generate_password_hash(_demander_mdp(c["courriel"])), secrets.token_hex(16), c["id"]))
     click.echo("Mot de passe changé et accès débloqué.")
@@ -596,6 +677,7 @@ def reinitialiser_cli(courriel):
     """Téléphone perdu : retire la validation en deux étapes et Face ID, et débloque l'accès."""
     c = _client_cli(courriel)
     db.ecrire("DELETE FROM cles_acces_clients WHERE client_id = %s", (c["id"],))
+    db.ecrire("DELETE FROM tentatives_connexion WHERE client_id = %s", (c["id"],))
     db.ecrire("UPDATE clients SET double_facteur = 0, totp_secret = NULL, totp_attente = NULL, echecs = 0, "
               "verrou_jusqua = NULL, jeton_session = %s WHERE id = %s", (secrets.token_hex(16), c["id"]))
     click.echo("Validation en deux étapes et Face ID retirés ; accès débloqué.")

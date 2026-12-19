@@ -18,7 +18,7 @@
     <section class="bloc" id="coordonnees" aria-labelledby="t-coord">
       <div class="bloc-tete"><h2 id="t-coord">Coordonnées</h2></div>
       <dl class="details">
-        <div><dt>Courriel (identifiant et Interac)</dt><dd>{{ client.courriel }}</dd></div>
+        <div><dt>Courriel (identifiant et Interac)</dt><dd>{{ client.courriel }} {% if client.courriel_verifie %}<span class="etiquette">Vérifié</span>{% else %}<a href="{{ url_for('auth.courriel') }}">Vérifier</a>{% endif %}</dd></div>
         <div><dt>Carte client</dt><dd>{{ client.numero_carte | numero_carte }}</dd></div>
         <div><dt>Date de naissance</dt><dd>{{ client.date_naissance | date_longue }}</dd></div>
       </dl>

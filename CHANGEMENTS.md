@@ -1,3 +1,37 @@
+# MiniBanque : version 2.1, corrections après analyse
+
+Corrections de tous les points relevés dans l'analyse de la version 2.0, plus les manifestes Kubernetes.
+
+## Corrigé dans l'application
+
+| Problème relevé | Correction |
+|---|---|
+| Le courriel n'était jamais vérifié alors qu'il sert à recevoir de l'argent Interac | Vérification par code à 6 chiffres (`/parametres/courriel`). Un courriel non vérifié ne reçoit pas de virement, ne voit pas ceux en attente et ne peut pas activer le dépôt automatique. Le code est écrit dans le journal de l'application (courriel simulé), et affiché à l'écran si `AFFICHER_CODE_COURRIEL=1` |
+| Un double clic sur « Confirmer » pouvait exécuter l'opération deux fois | Le jeton de l'opération est consommé en base (table `jetons_operation`) avant l'action. Un test lance trois confirmations simultanées : une seule passe |
+| Argent fictif sans limite | 5 inscriptions par heure et par adresse IP, plafond de 5 000 $ de chèques par 24 h. Les limites restent documentées comme limites du prototype |
+| Intérêts annoncés (1,25 % et 20,99 %) mais non calculés | Calcul réel : comptés chaque jour, versés le 1er du mois avec une ligne « Intérêts » au relevé ; pris en charge à l'affichage et par le CronJob |
+| `SECRET_KEY` avait une valeur par défaut | L'application refuse de démarrer sans `SECRET_KEY` (sauf `MINIBANQUE_DEV=1`, pour un essai local) |
+| Adresses IP fausses derrière un Ingress | `PROXIES_DE_CONFIANCE` (0 par défaut : un en-tête `X-Forwarded-For` n'est cru que si on le demande) |
+| Mot de passe faible (8 caractères) | 10 caractères, une lettre et un chiffre, liste de mots de passe courants refusés |
+| Un inconnu pouvait bloquer le compte d'un client en échouant 5 fois | Blocage par client **et** par adresse IP (table `tentatives_connexion`) ; blocage général seulement après 20 échecs |
+| Export CSV : injection de formule Excel | Les cellules qui commencent par `=`, `+`, `-` ou `@` sont neutralisées |
+| Écritures à chaque affichage (virements expirés) | Au plus une fois par minute et par pod ; tâches complètes dans `flask --app app traiter-taches` (CronJob) |
+| `debug=True` en dur | Seulement avec `MINIBANQUE_DEV=1` |
+
+## Ajouté
+
+- **`k8s/`** : namespace, ConfigMap, MySQL + volume persistant, frontend (2 pods, sondes, non root), HPA 2 à 5 pods, CronJob. **Non exécuté sur un cluster** : à essayer sur Minikube.
+- **`scripts/`** : `deployer.ps1`, `acces.ps1`, `test-charge.ps1`, `demo-resilience.ps1`.
+- **`tests/test_metier.py`** : 16 tests pytest sur MySQL (concurrence, doubles envois, intérêts, courriel, blocage par IP, limites). Le parcours Playwright devient `tests/parcours_navigateur.py` ; il a été adapté (vérification du courriel) mais pas relancé.
+- Nouvelles variables : `AFFICHER_CODE_COURRIEL`, `INSCRIPTIONS_PAR_HEURE`, `PROXIES_DE_CONFIANCE`, `MINIBANQUE_DEV`.
+- Base : 2 tables (`tentatives_connexion`, `jetons_operation`) et 6 colonnes (`clients.courriel_verifie`, `code_courriel*`, `comptes_bancaires.interets_courus`, `maj_interets`). Une base 2.0 existante est mise à niveau au démarrage, sans perte de données (vérifié).
+
+## Pas corrigé (limites assumées, voir le README)
+
+- Un courriel peut être réservé à l'inscription par quelqu'un d'autre (il ne peut pas recevoir d'Interac sans le vérifier).
+- Les photos de chèque ne sont pas conservées ni lues.
+- Pas de période de grâce sur la carte de crédit.
+
 # MiniBanque : version 2.0, banque en ligne pour les clients
 
 ## Ce qui change
