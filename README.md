@@ -112,20 +112,83 @@ Tout effacer, données comprises : `docker compose down -v`.
 
 ## Publier l'image sur Docker Hub
 
+Le nom de l'image vient de `DOCKERHUB_USER` et `APP_VERSION` dans `.env` (par défaut `<compte>/minibanque-web:<version>`).
+
 ```bash
-docker login
+docker login                                   # le mot de passe (ou un jeton d'accès) se tape dans le terminal
 docker compose build
+docker images <compte-dockerhub>/minibanque-web   # vérifier le nom et la version
 docker push <compte-dockerhub>/minibanque-web:2.0
 ```
 
-Pour la version suivante, changer `APP_VERSION` dans `.env`, puis reconstruire et pousser.
+- **Dépôt public** : sur hub.docker.com, ouvrir le dépôt `minibanque-web`, Settings, visibilité « Public ». Sinon, le coéquipier doit faire `docker login` avec un compte autorisé.
+- **Aucun secret dans l'image** : `.dockerignore` exclut `.env`, et les mots de passe sont injectés au démarrage (Secret Kubernetes ou `.env`). Ne jamais les copier dans l'image.
+- **Version suivante** : changer `APP_VERSION` dans `.env`, relancer `docker compose build`, puis `docker push`, et passer `-Version` au script de déploiement.
+- L'image construite avec `-Local` vit dans le Docker de Minikube : elle ne peut pas être poussée depuis le Docker du poste. Pousser celle de `docker compose build`.
 
-Vérifier chez un coéquipier (preuve « portable ») : il récupère le dépôt, crée son `.env`, puis
+### Vérifier chez un coéquipier (preuve de portabilité)
+
+Avec Docker Compose : il récupère le dépôt, crée son `.env`, puis
 
 ```bash
 docker compose pull web
 docker compose up
 ```
+
+Avec Kubernetes (Minikube) : l'image est téléchargée depuis Docker Hub, sans construction locale.
+
+```powershell
+minikube start
+minikube addons enable metrics-server
+.\scripts\deployer.ps1 -DockerHubUser <compte-dockerhub> -Version 2.0
+```
+
+Sans `-DockerHubUser`, le script cherche `minibanque/minibanque-web`, qui n'existe pas sur Docker Hub.
+
+### Supprimer et recréer les images locales
+
+```powershell
+docker compose down                                        # arrête les conteneurs (le volume MySQL est conservé ; -v l'effacerait)
+docker rmi <compte-dockerhub>/minibanque-web:2.0           # image du poste
+docker compose up -d --build                               # la recrée
+minikube image rm minibanque/minibanque-web:2.0            # image dans Minikube
+.\scripts\deployer.ps1 -Local                              # la recrée et redéploie
+kubectl rollout restart deployment/minibanque-web -n minibanque   # si les pods gardent l'ancienne image
+```
+
+## CI/CD (GitHub Actions)
+
+| Workflow | Quand | Ce qu'il fait |
+|---|---|---|
+| `.github/workflows/ci.yml` | pull request, push sur une branche autre que `main`, et appelé par le CD | **tests** (pytest sur un MySQL 8), **manifestes** (kubeconform, shellcheck sur les scripts bash, aucun secret en clair dans `k8s/`), **image** (construction Docker sans publication), **k8s-smoke** (déploiement complet dans un cluster `kind` éphémère, puis test de `/health`, `/ready`, `/connexion`) |
+| `.github/workflows/cd.yml` | push sur `main`, étiquette `vX.Y.Z`, ou lancement manuel | exécute le CI, puis **publie l'image** sur Docker Hub ; en option, **met à jour le cluster** |
+
+Étiquettes d'image : `main` donne `latest` et `sha-<commit>` ; l'étiquette Git `v2.1.0` donne aussi `2.1.0` et `2.1`.
+
+### Configuration (une seule fois)
+
+Dans GitHub, Settings, Secrets and variables, Actions :
+
+| Nom | Type | Valeur |
+|---|---|---|
+| `DOCKERHUB_USERNAME` | secret | votre compte Docker Hub |
+| `DOCKERHUB_TOKEN` | secret | jeton d'accès Docker Hub (Account settings, Personal access tokens, droit Read & Write), jamais le mot de passe |
+| `DEPLOIEMENT_K8S` | variable | `true` pour activer le déploiement (facultatif) |
+| `KUBE_CONFIG` | secret | kubeconfig du cluster **encodé en base64** (facultatif) |
+
+Le déploiement automatique ne fonctionne que si le cluster est joignable depuis Internet : un Minikube local ne l'est pas, donc laissez `DEPLOIEMENT_K8S` vide pour la démonstration. Il s'exécute dans l'environnement `production` : dans Settings, Environments, vous pouvez exiger une approbation manuelle. Il met à jour l'image par `kubectl set image` (mise à jour progressive, sans interruption) et revient en arrière (`rollout undo`) en cas d'échec.
+
+### Essayer le contrôle Kubernetes sans GitHub
+
+```bash
+PORT=18000 bash scripts/ci/smoke-k8s.sh minibanque/minibanque-web:2.0     # sur Minikube, avec une image déjà construite
+```
+
+### Limites
+
+- Le CI calcule ses secrets de test au hasard : aucun vrai secret n'est nécessaire pour les tests.
+- Les workflows ont été vérifiés par `actionlint`, `shellcheck` et `kubeconform`, et le script de contrôle a été exécuté sur Minikube. **Ils n'ont pas encore tourné sur GitHub** : la première exécution peut demander un ajustement.
+- Dependabot (`.github/dependabot.yml`) propose chaque semaine des mises à jour des dépendances Python, de l'image de base et des actions.
 
 ## Contrat avec les parties 2 et 3
 
@@ -154,10 +217,12 @@ Le nom du pod qui sert chaque page est affiché en bas de chaque page : pratique
 | `k8s/30-hpa.yaml` | Autoscaling de 2 à 5 pods, cible 50 % du CPU (metrics-server requis) |
 | `k8s/40-cronjob.yaml` | Tâches quotidiennes (`traiter-taches`) |
 | `k8s/modeles/secret.example.yaml` | Modèle de Secret (jamais de vraies valeurs dans Git) |
-| `scripts/deployer.ps1` | Crée le Secret (valeurs aléatoires), applique tout, attend que ce soit prêt |
-| `scripts/acces.ps1` | `port-forward` vers http://localhost:8000 (Face ID exige localhost ou HTTPS) |
-| `scripts/test-charge.ps1` | Génère de la charge dans le cluster et affiche le HPA qui passe de 2 à 5 pods |
-| `scripts/demo-resilience.ps1` | Supprime un pod du frontend puis le pod MySQL : les données restent |
+| `scripts/deployer.ps1` / `.sh` | Crée le Secret (valeurs aléatoires), applique tout, attend que ce soit prêt |
+| `scripts/acces.ps1` / `.sh` | `port-forward` vers http://localhost:8000 (Face ID exige localhost ou HTTPS) |
+| `scripts/test-charge.ps1` / `.sh` | Génère de la charge dans le cluster et affiche le HPA qui passe de 2 à 5 pods |
+| `scripts/demo-resilience.ps1` / `.sh` | Supprime un pod du frontend puis le pod MySQL : les données restent (`.sh` : argument `web`, `mysql` ou `tout`) |
+| `scripts/mise-a-jour.sh` | Mise à jour progressive vers une nouvelle version, avec une sonde qui interroge `/ready` chaque seconde pendant toute la mise à jour (aucune requête ne doit être perdue) |
+| `scripts/demo.sh` | Scénario de démonstration finale en 6 étapes (section 6 du cahier), avec une pause entre chaque étape |
 
 ```powershell
 minikube start
@@ -166,7 +231,40 @@ minikube addons enable metrics-server
 .\scripts\acces.ps1
 ```
 
-**Important : ces manifestes et scripts n'ont pas été exécutés sur un cluster par leur auteur** (leur syntaxe est vérifiée, pas leur comportement). À essayer sur Minikube avant la démonstration et à corriger au besoin.
+**Linux, macOS ou Git Bash** : chaque script PowerShell a un équivalent `.sh` (mêmes étapes, mêmes résultats). Il faut `kubectl`, et `minikube` pour l'option `--local`.
+
+```bash
+minikube start
+minikube addons enable metrics-server
+bash scripts/deployer.sh --docker-hub-user moncompte --version 2.0     # ou : bash scripts/deployer.sh --local
+bash scripts/acces.sh                                                   # http://localhost:8000 (autre port : bash scripts/acces.sh 8080)
+bash scripts/test-charge.sh 240                                         # autoscaling ; durée en secondes
+bash scripts/demo-resilience.sh                                         # suppression d'un pod web puis du pod MySQL
+bash scripts/mise-a-jour.sh --version 2.1 --local                       # mise à jour progressive sans coupure
+bash scripts/demo.sh --local                                            # scénario complet en 6 étapes (--etape N pour une seule)
+```
+
+`mise-a-jour.sh` et `demo.sh` n'existent qu'en bash : sous Windows, les lancer avec Git Bash (`bash scripts/demo.sh`). Le retour arrière se fait avec `kubectl rollout undo deployment/minibanque-web -n minibanque`.
+
+Options de `deployer.sh` : `--docker-hub-user` (`-u`), `--version` (`-v`), `--local`, `--demo-courriel`, `--demo-mot-de-passe`, `--help`. On lance les scripts avec `bash scripts/...` : cela évite d'avoir à rendre les fichiers exécutables (sinon `chmod +x scripts/*.sh`).
+
+| PowerShell (Windows) | Bash (Linux, macOS, Git Bash) |
+|---|---|
+| `.\scripts\deployer.ps1 -DockerHubUser x -Version 2.0` | `bash scripts/deployer.sh --docker-hub-user x --version 2.0` |
+| `.\scripts\deployer.ps1 -Local` | `bash scripts/deployer.sh --local` |
+| `.\scripts\acces.ps1` | `bash scripts/acces.sh` |
+| `.\scripts\test-charge.ps1 -Secondes 240` | `bash scripts/test-charge.sh 240` |
+| `.\scripts\demo-resilience.ps1` | `bash scripts/demo-resilience.sh` |
+
+**Windows : autoriser les scripts.** Par défaut, PowerShell refuse de lancer des scripts (« l'exécution de scripts est désactivée sur ce système »). Dans la fenêtre PowerShell en cours seulement (le réglage disparaît à sa fermeture) :
+
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+```
+
+**État des vérifications** (Minikube, décembre 2026) : déploiement complet, autoscaling de 2 à 5 pods sous charge, suppression d'un pod du frontend et du pod MySQL (données conservées), CronJob lancé à la main, mise à jour progressive 2.1 → 2.2 → 2.3 avec 0 requête perdue sur 55 sondes, retour arrière (`rollout undo`) et scénario `demo.sh` complet : tous réussis. Une première mise à jour, avant l'ajout du `preStop` dans `k8s/20-web.yaml`, avait perdu 1 requête sur 43 : un pod qui s'arrête reste un instant dans le Service. Non vérifié : le téléchargement de l'image depuis Docker Hub sur un autre poste.
+
+Au démarrage, les pods consomment beaucoup de CPU pendant quelques secondes (démarrage de Python, hachage du client démo) : le HPA peut monter à 5 pods sans charge, puis redescend à 2 après environ 5 minutes. Attendre ce retour à 2 avant `test-charge.ps1`.
 
 ## À mettre en place pour les parties 2 et 3 (détails)
 
@@ -265,6 +363,10 @@ Les navigateurs n'autorisent Face ID (WebAuthn) que sur une adresse **HTTPS** ou
 | Client bloqué, téléphone perdu ou mot de passe oublié | Commandes de soutien ci-dessous |
 | Code de l'application toujours refusé | Mettre l'heure du téléphone en automatique |
 | Dépôt de chèque : erreur 413 | Augmenter la taille permise par l'Ingress (25 Mo) |
+| « L'exécution de scripts est désactivée sur ce système » | `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` dans la fenêtre PowerShell en cours |
+| Pod en `ErrImagePull` / `ImagePullBackOff` | L'image n'existe pas là où le cluster la cherche : utiliser `-Local` (Minikube) ou vérifier `-DockerHubUser`, `-Version` et que le dépôt Docker Hub est public |
+| La construction `-Local` échoue avec « no such file » | Le `Dockerfile` ne doit pas figurer dans `.dockerignore` |
+| HPA à `<unknown>` | metrics-server pas encore prêt : attendre une minute, ou `minikube addons enable metrics-server` |
 
 ## Sécurité
 

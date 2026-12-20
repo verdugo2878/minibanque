@@ -1,0 +1,128 @@
+# Intégration continue : à chaque push sur une branche et à chaque pull request (sur main, via cd.yml).
+#  1. tests    : pytest sur un vrai MySQL 8 (concurrence, intérêts, sécurité...)
+#  2. manifestes : validation des fichiers k8s/ et des scripts bash (shellcheck)
+#  3. image    : construction de l'image Docker (sans la publier)
+#  4. k8s-smoke : déploiement complet dans un cluster kind éphémère, puis test de /ready
+# Appelé aussi par cd.yml (workflow_call) : rien n'est publié si ces contrôles échouent.
+name: CI
+
+on:
+  push:
+    branches-ignore: [main]      # sur main, c'est cd.yml qui appelle ce workflow (évite de l'exécuter deux fois)
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Tests (pytest + MySQL)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      mysql:
+        image: mysql:8.0
+        env:                                   # valeurs de test jetables, propres à ce job
+          MYSQL_ROOT_PASSWORD: root-ci
+          MYSQL_DATABASE: minibanque_test
+          MYSQL_USER: minibanque
+          MYSQL_PASSWORD: test
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot-ci"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: app/requirements.txt
+      - name: Installer les dépendances
+        run: pip install -r app/requirements.txt pytest
+      - name: Vérifier que le code compile
+        run: python -m compileall -q app
+      - name: Lancer les tests
+        env:
+          TEST_DB_HOST: 127.0.0.1
+          TEST_DB_PORT: "3306"
+          TEST_DB_USER: minibanque
+          TEST_DB_PASSWORD: test
+          TEST_DB_NAME: minibanque_test
+        run: pytest tests -v
+
+  manifestes:
+    name: Validation des manifestes Kubernetes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: kubeconform (schémas Kubernetes)
+        run: |
+          docker run --rm -v "$PWD/k8s:/k8s:ro" ghcr.io/yannh/kubeconform:latest \
+            -strict -summary -ignore-missing-schemas -kubernetes-version 1.30.0 /k8s
+      - name: shellcheck (scripts bash)
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" -w /repo koalaman/shellcheck:stable \
+            scripts/deployer.sh scripts/acces.sh scripts/test-charge.sh scripts/demo-resilience.sh \
+            scripts/mise-a-jour.sh scripts/demo.sh scripts/ci/smoke-k8s.sh
+      - name: Aucun vrai secret dans k8s/
+        run: |
+          if grep -rEn "^\s*(DB_PASSWORD|MYSQL_ROOT_PASSWORD|SECRET_KEY)\s*:\s*[\"']?[A-Za-z0-9+/=_-]{12,}" k8s --include=*.yaml \
+             | grep -v "modeles/"; then
+            echo "Un secret semble écrit en clair dans k8s/"; exit 1
+          fi
+
+  image:
+    name: Construction de l'image Docker
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Construire (sans publier)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          tags: minibanque-web:ci
+          outputs: type=docker,dest=/tmp/image.tar
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - uses: actions/upload-artifact@v4
+        with:
+          name: image-docker
+          path: /tmp/image.tar
+          retention-days: 1
+
+  k8s-smoke:
+    name: Déploiement de contrôle (kind)
+    needs: [image, manifestes]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: image-docker
+          path: /tmp
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: ci
+      - name: Charger l'image dans le cluster
+        run: |
+          docker load -i /tmp/image.tar
+          kind load docker-image minibanque-web:ci --name ci
+      - name: Déployer et vérifier
+        run: bash scripts/ci/smoke-k8s.sh minibanque-web:ci
+      - name: Diagnostic en cas d'échec
+        if: failure()
+        run: |
+          kubectl get pods,svc,events -n minibanque || true
+          kubectl describe pods -n minibanque || true
+          kubectl logs -n minibanque deploy/minibanque-web --tail=100 || true

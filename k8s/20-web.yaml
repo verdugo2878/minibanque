@@ -16,6 +16,7 @@ spec:
     metadata:
       labels: { app: minibanque-web }
     spec:
+      terminationGracePeriodSeconds: 30
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
@@ -44,6 +45,9 @@ spec:
             httpGet: { path: /ready, port: 8000 }
             initialDelaySeconds: 5
             periodSeconds: 5
+          lifecycle:                                     # arrêt sans perte : le pod reste joignable le temps que Kubernetes
+            preStop:                                     # le retire du Service, puis Gunicorn termine les requêtes en cours
+              exec: { command: ["sleep", "8"] }
           resources:
             requests: { cpu: 100m, memory: 128Mi }       # la cible du HPA (50 %) se calcule sur cette demande
             limits: { cpu: 500m, memory: 384Mi }

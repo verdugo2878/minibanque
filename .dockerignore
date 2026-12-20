@@ -13,6 +13,4 @@ scripts/
 docs/
 db/
 docker-compose.yml
-Dockerfile
-.dockerignore
 *.md

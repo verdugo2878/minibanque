@@ -2,7 +2,8 @@
  Preuves de résilience : (1) un pod du frontend supprimé est recréé sans interruption ; (2) le pod MySQL supprimé
  est recréé et les données (clients, comptes) sont toujours là grâce au volume persistant.
 #>
-$ErrorActionPreference = "Stop"
+# Windows PowerShell 5.1 traite toute ligne écrite sur stderr par un programme natif (minikube, kubectl) comme une erreur fatale avec "Stop" ; on vérifie donc $LASTEXITCODE à la place.
+$ErrorActionPreference = "Continue"
 function Compter {
     $mdp = kubectl get secret minibanque-secret -n minibanque -o jsonpath="{.data.MYSQL_ROOT_PASSWORD}"
     $mdp = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($mdp))

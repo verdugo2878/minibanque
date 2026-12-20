@@ -1,0 +1,93 @@
+# Livraison continue : après un CI réussi sur main (ou une étiquette vX.Y.Z), publie l'image sur Docker Hub.
+#
+# À configurer une fois dans GitHub > Settings > Secrets and variables > Actions :
+#   secret   DOCKERHUB_USERNAME   votre compte Docker Hub
+#   secret   DOCKERHUB_TOKEN      un jeton d'accès (Docker Hub > Account settings > Personal access tokens, droit « Read & Write »)
+#   variable DEPLOIEMENT_K8S      « true » pour activer le job de déploiement (facultatif, voir plus bas)
+#   secret   KUBE_CONFIG          kubeconfig d'un cluster joignable depuis Internet (facultatif)
+#
+# Étiquettes d'image produites :  main -> latest + sha-<commit> ; étiquette v2.1.0 -> 2.1.0, 2.1 et latest.
+name: CD
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cd-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    name: Contrôles (CI)
+    uses: ./.github/workflows/ci.yml
+
+  publier:
+    name: Publier l'image sur Docker Hub
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Vérifier la configuration
+        env:
+          U: ${{ secrets.DOCKERHUB_USERNAME }}
+          T: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          if [ -z "$U" ] || [ -z "$T" ]; then
+            echo "::error::Secrets DOCKERHUB_USERNAME et DOCKERHUB_TOKEN manquants (Settings > Secrets and variables > Actions)."; exit 1
+          fi
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ secrets.DOCKERHUB_USERNAME }}/minibanque-web
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest
+            type=sha,prefix=sha-
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deployer:
+    # Facultatif : mise à jour progressive du cluster (RollingUpdate, sans interruption). Désactivé tant que la variable
+    # DEPLOIEMENT_K8S n'est pas « true ». Un Minikube local n'est pas joignable depuis GitHub : prévoir un cluster accessible.
+    name: Déployer sur Kubernetes
+    needs: publier
+    if: ${{ vars.DEPLOIEMENT_K8S == 'true' }}
+    runs-on: ubuntu-latest
+    environment: production                 # permet d'exiger une approbation manuelle (Settings > Environments)
+    timeout-minutes: 15
+    steps:
+      - uses: azure/setup-kubectl@v4
+      - name: Accès au cluster
+        run: |
+          mkdir -p ~/.kube
+          printf '%s' "${{ secrets.KUBE_CONFIG }}" | base64 -d > ~/.kube/config
+          chmod 600 ~/.kube/config
+      - name: Mettre à jour l'image et attendre
+        run: |
+          IMAGE="${{ secrets.DOCKERHUB_USERNAME }}/minibanque-web:sha-${GITHUB_SHA::7}"
+          kubectl set image deployment/minibanque-web web="$IMAGE" -n minibanque
+          kubectl rollout status deployment/minibanque-web -n minibanque --timeout=300s
+      - name: Revenir en arrière si la mise à jour échoue
+        if: failure()
+        run: kubectl rollout undo deployment/minibanque-web -n minibanque

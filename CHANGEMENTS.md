@@ -2,6 +2,12 @@
 
 Corrections de tous les points relevés dans l'analyse de la version 2.0, plus les manifestes Kubernetes.
 
+### Mise à jour sans coupure, scénario de démonstration et cahier
+
+- **`k8s/20-web.yaml`** : `preStop` (pause de 8 s) et `terminationGracePeriodSeconds: 30`. Sans cela, un pod en cours d'arrêt recevait encore une requête pendant la mise à jour progressive (1 perdue sur 43 mesurées). Après correction : 0 perdue sur 55 (deux mises à jour), et 0 sur 48 avec 5 pods.
+- **`scripts/mise-a-jour.sh`** (nouveau) : mise à jour progressive avec une sonde qui mesure les requêtes perdues. **`scripts/demo.sh`** (nouveau) : scénario de démonstration en 6 étapes. **`scripts/demo-resilience.sh`** accepte `web`, `mysql` ou `tout`.
+- **Cahier des charges** (version 2.1) : noms de scripts et de manifestes alignés sur le dépôt, arborescence complète (k8s/, .github/, README à la racine), versions d'image 2.0 / 2.1, critères F1 à F7, outil de charge réel, CI/CD retiré du « hors périmètre », CronJob et variables facultatives ajoutés.
+
 ## Corrigé dans l'application
 
 | Problème relevé | Correction |
@@ -20,8 +26,9 @@ Corrections de tous les points relevés dans l'analyse de la version 2.0, plus l
 
 ## Ajouté
 
-- **`k8s/`** : namespace, ConfigMap, MySQL + volume persistant, frontend (2 pods, sondes, non root), HPA 2 à 5 pods, CronJob. **Non exécuté sur un cluster** : à essayer sur Minikube.
-- **`scripts/`** : `deployer.ps1`, `acces.ps1`, `test-charge.ps1`, `demo-resilience.ps1`.
+- **`k8s/`** : namespace, ConfigMap, MySQL + volume persistant, frontend (2 pods, sondes, non root), HPA 2 à 5 pods, CronJob. Essayés sur Minikube : déploiement, autoscaling, résilience, mise à jour progressive et retour arrière réussis.
+- **`scripts/`** : `deployer`, `acces`, `test-charge`, `demo-resilience` (en PowerShell `.ps1` et en bash `.sh`), `mise-a-jour.sh`, `demo.sh`, `ci/smoke-k8s.sh`.
+- **`.github/`** : CI (tests, manifestes, image, déploiement de contrôle dans kind) et CD (publication sur Docker Hub), Dependabot. Pas encore exécutés sur GitHub.
 - **`tests/test_metier.py`** : 16 tests pytest sur MySQL (concurrence, doubles envois, intérêts, courriel, blocage par IP, limites). Le parcours Playwright devient `tests/parcours_navigateur.py` ; il a été adapté (vérification du courriel) mais pas relancé.
 - Nouvelles variables : `AFFICHER_CODE_COURRIEL`, `INSCRIPTIONS_PAR_HEURE`, `PROXIES_DE_CONFIANCE`, `MINIBANQUE_DEV`.
 - Base : 2 tables (`tentatives_connexion`, `jetons_operation`) et 6 colonnes (`clients.courriel_verifie`, `code_courriel*`, `comptes_bancaires.interets_courus`, `maj_interets`). Une base 2.0 existante est mise à niveau au démarrage, sans perte de données (vérifié).

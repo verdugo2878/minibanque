@@ -15,7 +15,8 @@ param(
     [string]$DemoCourriel = "demo@minibanque.ca",
     [string]$DemoMotDePasse = "Banque2026"
 )
-$ErrorActionPreference = "Stop"
+# Windows PowerShell 5.1 traite toute ligne écrite sur stderr par un programme natif (minikube, kubectl) comme une erreur fatale avec "Stop" ; on vérifie donc $LASTEXITCODE à la place.
+$ErrorActionPreference = "Continue"
 $racine = Split-Path -Parent $PSScriptRoot
 $image = "$DockerHubUser/minibanque-web:$Version"
 
@@ -29,7 +30,8 @@ Write-Host "Cluster : $(kubectl config current-context)"
 if ($Local) {
     Write-Host "Construction de l'image $image dans Minikube..."
     & minikube image build -t $image $racine
-    if ($LASTEXITCODE -ne 0) { throw "La construction de l'image a échoué." }
+    # minikube renvoie parfois 0 malgré une erreur : on vérifie que l'image existe réellement.
+    if (-not (minikube image ls | Select-String -SimpleMatch $image)) { throw "La construction de l'image a échoué (voir les messages ci-dessus)." }
 }
 
 kubectl apply -f "$racine\k8s\00-namespace.yaml"
@@ -50,16 +52,15 @@ kubectl create configmap mysql-init -n minibanque --from-file=init.sql="$racine\
 kubectl apply -f "$racine\k8s\01-configmap.yaml"
 kubectl apply -f "$racine\k8s\10-mysql.yaml"
 kubectl rollout status deployment/mysql -n minibanque --timeout=180s
+if ($LASTEXITCODE -ne 0) { throw "MySQL ne démarre pas (kubectl describe pod -n minibanque)." }
 
 # Les manifestes portent IMAGE_A_REMPLACER : on le remplace à la volée.
 foreach ($f in "20-web.yaml", "40-cronjob.yaml") {
     (Get-Content "$racine\k8s\$f" -Raw -Encoding UTF8) -replace "IMAGE_A_REMPLACER", $image | kubectl apply -f -
 }
-if ($Local) {
-    kubectl patch deployment minibanque-web -n minibanque --type=json -p '[{"op":"replace","path":"/spec/template/spec/containers/0/imagePullPolicy","value":"Never"}]'
-}
 kubectl apply -f "$racine\k8s\30-hpa.yaml"
 kubectl rollout status deployment/minibanque-web -n minibanque --timeout=180s
+if ($LASTEXITCODE -ne 0) { throw "Le frontend ne démarre pas (kubectl describe pod -n minibanque)." }
 
 Write-Host ""
 kubectl get pods,svc,hpa -n minibanque

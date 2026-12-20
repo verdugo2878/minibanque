@@ -5,7 +5,8 @@
    .\scripts\test-charge.ps1 -Secondes 240
 #>
 param([int]$Secondes = 240)
-$ErrorActionPreference = "Stop"
+# Windows PowerShell 5.1 traite toute ligne écrite sur stderr par un programme natif (minikube, kubectl) comme une erreur fatale avec "Stop" ; on vérifie donc $LASTEXITCODE à la place.
+$ErrorActionPreference = "Continue"
 $racine = Split-Path -Parent $PSScriptRoot
 Write-Host "État de départ :"; kubectl get hpa,pods -n minibanque -l app=minibanque-web
 kubectl apply -f "$racine\k8s\outils\charge.yaml"
