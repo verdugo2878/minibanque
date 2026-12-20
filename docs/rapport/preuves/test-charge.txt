@@ -1,0 +1,108 @@
+État de départ :
+NAME                                  READY   STATUS    RESTARTS   AGE
+pod/minibanque-web-6984ff58f5-5dqzn   1/1     Running   0          15m
+pod/minibanque-web-6984ff58f5-mhlb9   1/1     Running   0          14m
+deployment.apps/charge created
+--- 21:00:30 ---
+NAME             REFERENCE                   TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+minibanque-web   Deployment/minibanque-web   cpu: 2%/50%   2         5         2          3h2m
+minibanque-web-6984ff58f5-5dqzn   1/1   Running   0     15m
+minibanque-web-6984ff58f5-mhlb9   1/1   Running   0     15m
+--- 21:00:49 ---
+NAME             REFERENCE                   TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+minibanque-web   Deployment/minibanque-web   cpu: 3%/50%   2         5         2          3h2m
+minibanque-web-6984ff58f5-5dqzn   1/1   Running   0     15m
+minibanque-web-6984ff58f5-mhlb9   1/1   Running   0     15m
+--- 21:01:07 ---
+NAME             REFERENCE                   TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+minibanque-web   Deployment/minibanque-web   cpu: 3%/50%   2         5         2          3h2m
+minibanque-web-6984ff58f5-5dqzn   1/1   Running   0     16m
+minibanque-web-6984ff58f5-mhlb9   1/1   Running   0     15m
+--- 21:01:25 ---
+NAME             REFERENCE                   TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+minibanque-web   Deployment/minibanque-web   cpu: 3%/50%   2         5         2          3h3m
+minibanque-web-6984ff58f5-5dqzn   1/1   Running   0     16m
+minibanque-web-6984ff58f5-mhlb9   1/1   Running   0     16m
+--- 21:01:45 ---
+NAME             REFERENCE                   TARGETS         MINPODS   MAXPODS   REPLICAS   AGE
+minibanque-web   Deployment/minibanque-web   cpu: 289%/50%   2         5         2          3h3m
+minibanque-web-6984ff58f5-5dqzn   1/1   Running             0     16m
+minibanque-web-6984ff58f5-6g2hn   0/1   ContainerCreating   0     10s
+minibanque-web-6984ff58f5-fxjtw   0/1   ContainerCreating   0     10s
+minibanque-web-6984ff58f5-g6gjh   0/1   Running             0     10s
+minibanque-web-6984ff58f5-mhlb9   1/1   Running             0     16m
+--- 21:02:03 ---
+NAME             REFERENCE                   TARGETS         MINPODS   MAXPODS   REPLICAS   AGE
+minibanque-web   Deployment/minibanque-web   cpu: 289%/50%   2         5         5          3h3m
+minibanque-web-6984ff58f5-5dqzn   1/1   Running   0     16m
+minibanque-web-6984ff58f5-6g2hn   0/1   Running   0     28s
+minibanque-web-6984ff58f5-fxjtw   0/1   Running   0     28s
+minibanque-web-6984ff58f5-g6gjh   0/1   Running   0     28s
+minibanque-web-6984ff58f5-mhlb9   1/1   Running   0     16m
+--- 21:02:21 ---
+NAME             REFERENCE                   TARGETS         MINPODS   MAXPODS   REPLICAS   AGE
+minibanque-web   Deployment/minibanque-web   cpu: 289%/50%   2         5         5          3h4m
+minibanque-web-6984ff58f5-5dqzn   1/1   Running   0     17m
+minibanque-web-6984ff58f5-6g2hn   1/1   Running   0     44s
+minibanque-web-6984ff58f5-fxjtw   1/1   Running   0     44s
+minibanque-web-6984ff58f5-g6gjh   1/1   Running   0     44s
+minibanque-web-6984ff58f5-mhlb9   1/1   Running   0     16m
+--- 21:02:38 ---
+NAME             REFERENCE                   TARGETS         MINPODS   MAXPODS   REPLICAS   AGE
+minibanque-web   Deployment/minibanque-web   cpu: 146%/50%   2         5         5          3h4m
+minibanque-web-6984ff58f5-5dqzn   1/1   Running   0     17m
+minibanque-web-6984ff58f5-6g2hn   1/1   Running   0     62s
+minibanque-web-6984ff58f5-fxjtw   1/1   Running   0     62s
+minibanque-web-6984ff58f5-g6gjh   1/1   Running   0     62s
+minibanque-web-6984ff58f5-mhlb9   1/1   Running   0     17m
+--- 21:02:55 ---
+NAME             REFERENCE                   TARGETS         MINPODS   MAXPODS   REPLICAS   AGE
+minibanque-web   Deployment/minibanque-web   cpu: 146%/50%   2         5         5          3h4m
+minibanque-web-6984ff58f5-5dqzn   1/1   Running   0     17m
+minibanque-web-6984ff58f5-6g2hn   1/1   Running   0     79s
+minibanque-web-6984ff58f5-fxjtw   1/1   Running   0     79s
+minibanque-web-6984ff58f5-g6gjh   1/1   Running   0     79s
+minibanque-web-6984ff58f5-mhlb9   1/1   Running   0     17m
+--- 21:03:13 ---
+NAME             REFERENCE                   TARGETS         MINPODS   MAXPODS   REPLICAS   AGE
+minibanque-web   Deployment/minibanque-web   cpu: 146%/50%   2         5         5          3h4m
+minibanque-web-6984ff58f5-5dqzn   1/1   Running   0     18m
+minibanque-web-6984ff58f5-6g2hn   1/1   Running   0     96s
+minibanque-web-6984ff58f5-fxjtw   1/1   Running   0     96s
+minibanque-web-6984ff58f5-g6gjh   1/1   Running   0     96s
+minibanque-web-6984ff58f5-mhlb9   1/1   Running   0     17m
+--- 21:03:30 ---
+NAME             REFERENCE                   TARGETS         MINPODS   MAXPODS   REPLICAS   AGE
+minibanque-web   Deployment/minibanque-web   cpu: 146%/50%   2         5         5          3h5m
+minibanque-web-6984ff58f5-5dqzn   1/1   Running   0     18m
+minibanque-web-6984ff58f5-6g2hn   1/1   Running   0     113s
+minibanque-web-6984ff58f5-fxjtw   1/1   Running   0     113s
+minibanque-web-6984ff58f5-g6gjh   1/1   Running   0     113s
+minibanque-web-6984ff58f5-mhlb9   1/1   Running   0     18m
+--- 21:03:47 ---
+NAME             REFERENCE                   TARGETS         MINPODS   MAXPODS   REPLICAS   AGE
+minibanque-web   Deployment/minibanque-web   cpu: 132%/50%   2         5         5          3h5m
+minibanque-web-6984ff58f5-5dqzn   1/1   Running   0     18m
+minibanque-web-6984ff58f5-6g2hn   1/1   Running   0     2m11s
+minibanque-web-6984ff58f5-fxjtw   1/1   Running   0     2m11s
+minibanque-web-6984ff58f5-g6gjh   1/1   Running   0     2m11s
+minibanque-web-6984ff58f5-mhlb9   1/1   Running   0     18m
+--- 21:04:04 ---
+NAME             REFERENCE                   TARGETS         MINPODS   MAXPODS   REPLICAS   AGE
+minibanque-web   Deployment/minibanque-web   cpu: 132%/50%   2         5         5          3h5m
+minibanque-web-6984ff58f5-5dqzn   1/1   Running   0     18m
+minibanque-web-6984ff58f5-6g2hn   1/1   Running   0     2m28s
+minibanque-web-6984ff58f5-fxjtw   1/1   Running   0     2m28s
+minibanque-web-6984ff58f5-g6gjh   1/1   Running   0     2m28s
+minibanque-web-6984ff58f5-mhlb9   1/1   Running   0     18m
+--- 21:04:21 ---
+NAME             REFERENCE                   TARGETS         MINPODS   MAXPODS   REPLICAS   AGE
+minibanque-web   Deployment/minibanque-web   cpu: 132%/50%   2         5         5          3h6m
+minibanque-web-6984ff58f5-5dqzn   1/1   Running   0     19m
+minibanque-web-6984ff58f5-6g2hn   1/1   Running   0     2m45s
+minibanque-web-6984ff58f5-fxjtw   1/1   Running   0     2m45s
+minibanque-web-6984ff58f5-g6gjh   1/1   Running   0     2m45s
+minibanque-web-6984ff58f5-mhlb9   1/1   Running   0     18m
+Arrêt du générateur de charge...
+deployment.apps "charge" deleted from minibanque namespace
+Le HPA redescend à 2 pods après environ 5 minutes sans charge : kubectl get hpa -n minibanque -w

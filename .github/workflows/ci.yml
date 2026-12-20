@@ -2,7 +2,8 @@
 #  1. tests    : pytest sur un vrai MySQL 8 (concurrence, intérêts, sécurité...)
 #  2. manifestes : validation des fichiers k8s/ et des scripts bash (shellcheck)
 #  3. image    : construction de l'image Docker (sans la publier)
-#  4. k8s-smoke : déploiement complet dans un cluster kind éphémère, puis test de /ready
+#  4. parcours : application complète dans Docker Compose + test de bout en bout dans Chromium (Face ID, 2 étapes...)
+#  5. k8s-smoke : déploiement complet dans un cluster kind éphémère, puis test de /ready
 # Appelé aussi par cd.yml (workflow_call) : rien n'est publié si ces contrôles échouent.
 name: CI
 
@@ -98,6 +99,33 @@ jobs:
           name: image-docker
           path: /tmp/image.tar
           retention-days: 1
+
+  parcours:
+    name: Parcours navigateur (Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configuration de test (valeurs jetables, jamais de vrais secrets)
+        run: |
+          cp .env.example .env
+          sed -i "s/^DB_PASSWORD=.*/DB_PASSWORD=$(openssl rand -hex 12)/; s/^MYSQL_ROOT_PASSWORD=.*/MYSQL_ROOT_PASSWORD=$(openssl rand -hex 12)/; s/^SECRET_KEY=.*/SECRET_KEY=$(openssl rand -hex 32)/" .env
+      - name: Démarrer l'application (Docker Compose)
+        run: docker compose up -d --build --wait --wait-timeout 180
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Installer Playwright et Chromium
+        run: |
+          pip install playwright pyotp
+          python -m playwright install --with-deps chromium
+      - name: Parcours de bout en bout (inscription, virements, Interac, Face ID, deux étapes)
+        env:
+          MINIBANQUE_URL: http://localhost:8000
+        run: python tests/parcours_navigateur.py
+      - name: Journaux de l'application en cas d'échec
+        if: failure()
+        run: docker compose logs --tail=100 web
 
   k8s-smoke:
     name: Déploiement de contrôle (kind)

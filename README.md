@@ -91,10 +91,11 @@ Prérequis : Docker Desktop (ou Docker Engine + Compose v2). Rien d'autre à ins
 
    Remplir au minimum `DB_PASSWORD`, `MYSQL_ROOT_PASSWORD` et `SECRET_KEY`. `DEMO_COURRIEL` et `DEMO_MOT_DE_PASSE` (facultatifs) créent un client de démonstration déjà rempli.
 
-2. Construire l'image et démarrer les deux conteneurs :
+2. Démarrer les deux conteneurs :
 
    ```bash
-   docker compose up --build
+   docker compose up              # télécharge la dernière image publiée (presir197/minibanque-web:latest)
+   docker compose up --build      # ou construit l'image à partir du code du dépôt
    ```
 
 3. Ouvrir http://localhost:8000, puis :
@@ -112,38 +113,39 @@ Tout effacer, données comprises : `docker compose down -v`.
 
 ## Publier l'image sur Docker Hub
 
-Le nom de l'image vient de `DOCKERHUB_USER` et `APP_VERSION` dans `.env` (par défaut `<compte>/minibanque-web:<version>`).
+Le nom de l'image vient de `DOCKERHUB_USER` et `APP_VERSION` dans `.env`. Par défaut : `presir197/minibanque-web:latest`, c'est-à-dire la dernière version publiée. Le CD (GitHub Actions) la republie à chaque push sur `main`.
 
 ```bash
 docker login                                   # le mot de passe (ou un jeton d'accès) se tape dans le terminal
 docker compose build
 docker images <compte-dockerhub>/minibanque-web   # vérifier le nom et la version
-docker push <compte-dockerhub>/minibanque-web:2.0
+docker push <compte-dockerhub>/minibanque-web:latest
 ```
 
 - **Dépôt public** : sur hub.docker.com, ouvrir le dépôt `minibanque-web`, Settings, visibilité « Public ». Sinon, le coéquipier doit faire `docker login` avec un compte autorisé.
 - **Aucun secret dans l'image** : `.dockerignore` exclut `.env`, et les mots de passe sont injectés au démarrage (Secret Kubernetes ou `.env`). Ne jamais les copier dans l'image.
-- **Version suivante** : changer `APP_VERSION` dans `.env`, relancer `docker compose build`, puis `docker push`, et passer `-Version` au script de déploiement.
+- **Version précise** : mettre par exemple `APP_VERSION=2.0` dans `.env`, relancer `docker compose build`, puis `docker push`, et passer `-Version 2.0` au script de déploiement. Sans cela, tout le monde reçoit `latest`.
 - L'image construite avec `-Local` vit dans le Docker de Minikube : elle ne peut pas être poussée depuis le Docker du poste. Pousser celle de `docker compose build`.
 
 ### Vérifier chez un coéquipier (preuve de portabilité)
 
-Avec Docker Compose : il récupère le dépôt, crée son `.env`, puis
+Avec Docker Compose : il récupère le dépôt, crée son `.env` (copie de `.env.example`), puis
 
 ```bash
-docker compose pull web
 docker compose up
 ```
+
+Compose télécharge la dernière image (`pull_policy: always`), sans construction locale.
 
 Avec Kubernetes (Minikube) : l'image est téléchargée depuis Docker Hub, sans construction locale.
 
 ```powershell
 minikube start
 minikube addons enable metrics-server
-.\scripts\deployer.ps1 -DockerHubUser <compte-dockerhub> -Version 2.0
+.\scripts\deployer.ps1
 ```
 
-Sans `-DockerHubUser`, le script cherche `minibanque/minibanque-web`, qui n'existe pas sur Docker Hub.
+Par défaut, les scripts utilisent le compte `presir197` et la version `latest`. Les copies démarrent avec `imagePullPolicy: Always` : elles prennent donc toujours la dernière image. Relancer le script alors qu'une image `latest` est déjà en service provoque un redémarrage progressif des copies, sans coupure. Pour un autre compte ou une version précise : `-DockerHubUser <compte> -Version 2.0`.
 
 ### Supprimer et recréer les images locales
 
@@ -160,7 +162,7 @@ kubectl rollout restart deployment/minibanque-web -n minibanque   # si les pods 
 
 | Workflow | Quand | Ce qu'il fait |
 |---|---|---|
-| `.github/workflows/ci.yml` | pull request, lancement manuel, et appelé par le CD (sur `main`) | **tests** (pytest sur un MySQL 8), **manifestes** (kubeconform, shellcheck sur les scripts bash, aucun secret en clair dans `k8s/`), **image** (construction Docker sans publication), **k8s-smoke** (déploiement complet dans un cluster `kind` éphémère, puis test de `/health`, `/ready`, `/connexion`) |
+| `.github/workflows/ci.yml` | pull request, lancement manuel, et appelé par le CD (sur `main`) | **tests** (pytest sur un MySQL 8), **manifestes** (kubeconform, shellcheck sur les scripts bash, aucun secret en clair dans `k8s/`), **image** (construction Docker sans publication), **parcours** (application complète dans Docker Compose, test de bout en bout dans Chromium : inscription, virements, Interac, Face ID, validation en deux étapes), **k8s-smoke** (déploiement complet dans un cluster `kind` éphémère, puis test de `/health`, `/ready`, `/connexion`) |
 | `.github/workflows/cd.yml` | push sur `main`, étiquette `vX.Y.Z`, ou lancement manuel | exécute le CI, puis **publie l'image** sur Docker Hub ; en option, **met à jour le cluster** |
 
 Étiquettes d'image : `main` donne `latest` et `sha-<commit>` ; l'étiquette Git `v2.1.0` donne aussi `2.1.0` et `2.1`.
@@ -189,6 +191,39 @@ PORT=18000 bash scripts/ci/smoke-k8s.sh minibanque/minibanque-web:2.0     # sur 
 - Le CI calcule ses secrets de test au hasard : aucun vrai secret n'est nécessaire pour les tests.
 - Les workflows ont été vérifiés par `actionlint`, `shellcheck` et `kubeconform`, et le script de contrôle a été exécuté sur Minikube. **Ils n'ont pas encore tourné sur GitHub** : la première exécution peut demander un ajustement.
 - Dependabot (`.github/dependabot.yml`) propose chaque mois une pull request groupée pour les dépendances Python et une pour les actions, et une pour l'image de base. Chacune lance le CI : ne les fusionner que si le CI passe, et lire les changements de version majeure (ex. `webauthn` 2 → 3, `cryptography`) avant de fusionner.
+
+## Rapport et preuves
+
+`docs/rapport/Rapport_MiniBanque.docx` (rapport final au format Word), `docs/rapport/plan-presentation.md` (plan de la présentation) et `docs/rapport/MiniBanque_presentation_modele.pptx` (diaporama de 18 diapositives), `docs/rapport/captures/` (graphique de l'autoscaling, captures de l'application) et `docs/rapport/preuves/` (sorties brutes des essais sur Minikube, dont `charge.csv`).
+
+## Essayer l'application et rejouer la démonstration complète
+
+N'importe qui peut tester le projet et observer la démonstration complète, sans configuration : le script crée lui-même le Secret Kubernetes, avec des mots de passe aléatoires, et télécharge la dernière image publiée sur Docker Hub (`presir197/minibanque-web:latest`).
+
+**Prérequis :** Docker Desktop, Minikube, kubectl et un terminal bash (Git Bash sous Windows) ou PowerShell. Une dizaine de minutes pour le déploiement, environ 15 minutes pour le scénario complet.
+
+```bash
+minikube start
+minikube addons enable metrics-server
+bash scripts/demo.sh --auto        # PowerShell : .\scripts\demo.ps1 -Auto
+```
+
+Sans `--auto`, le script marque une pause entre chaque étape. Avec `--local`, l'image de départ est construite à partir du code du dépôt au lieu d'être téléchargée. Sous PowerShell, si les scripts sont bloqués : `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass`.
+
+| Étape | Ce que le script montre |
+|---|---|
+| 1 | Portabilité : explication seulement (l'image publiée tourne sur n'importe quel poste) |
+| 2 | Déploiement sur Kubernetes (2 copies du frontend, MySQL avec volume persistant) |
+| 3 | Suppression du pod MySQL : les comptes sont toujours là |
+| 4 | Suppression d'un pod du frontend : le service reste disponible |
+| 5 | Test de charge : l'autoscaling passe de 2 à 5 copies |
+| 6 | Mise à jour progressive vers 2.1 (construite sur place dans Minikube), puis retour arrière |
+
+Pour ouvrir l'application pendant l'essai, dans un second terminal : `bash scripts/acces.sh` (ou `.\scripts\acces.ps1`), puis http://localhost:8000. Le client de démonstration est `demo@minibanque.ca` / `Banque2026`. Pour suivre l'autoscaling : `kubectl get hpa -n minibanque -w`.
+
+Après l'étape 5, l'autoscaling met environ 5 minutes à redescendre à 2 copies. Si vous rejouez l'étape, attendez ce retour. Pour tout effacer ensuite : `kubectl delete namespace minibanque` (ou `minikube delete`).
+
+Une version plus simple, sans Kubernetes : `cp .env.example .env`, puis `docker compose up` et http://localhost:8000. Les preuves déjà mesurées sont dans `docs/rapport/Rapport_MiniBanque.docx` et `docs/rapport/preuves/`.
 
 ## Contrat avec les parties 2 et 3
 
@@ -221,13 +256,13 @@ Le nom du pod qui sert chaque page est affiché en bas de chaque page : pratique
 | `scripts/acces.ps1` / `.sh` | `port-forward` vers http://localhost:8000 (Face ID exige localhost ou HTTPS) |
 | `scripts/test-charge.ps1` / `.sh` | Génère de la charge dans le cluster et affiche le HPA qui passe de 2 à 5 pods |
 | `scripts/demo-resilience.ps1` / `.sh` | Supprime un pod du frontend puis le pod MySQL : les données restent (`.sh` : argument `web`, `mysql` ou `tout`) |
-| `scripts/mise-a-jour.sh` | Mise à jour progressive vers une nouvelle version, avec une sonde qui interroge `/ready` chaque seconde pendant toute la mise à jour (aucune requête ne doit être perdue) |
-| `scripts/demo.sh` | Scénario de démonstration finale en 6 étapes (section 6 du cahier), avec une pause entre chaque étape |
+| `scripts/mise-a-jour.ps1` / `.sh` | Mise à jour progressive vers une nouvelle version, avec une sonde qui interroge `/ready` chaque seconde pendant toute la mise à jour (aucune requête ne doit être perdue) |
+| `scripts/demo.ps1` / `.sh` | Scénario de démonstration finale en 6 étapes (section 6 du cahier), avec une pause entre chaque étape |
 
 ```powershell
 minikube start
 minikube addons enable metrics-server
-.\scripts\deployer.ps1 -DockerHubUser moncompte -Version 2.0     # ou : .\scripts\deployer.ps1 -Local
+.\scripts\deployer.ps1     # dernière image publiée (presir197/minibanque-web:latest) ; ou : -Local pour la construire à partir du code
 .\scripts\acces.ps1
 ```
 
@@ -236,15 +271,15 @@ minikube addons enable metrics-server
 ```bash
 minikube start
 minikube addons enable metrics-server
-bash scripts/deployer.sh --docker-hub-user moncompte --version 2.0     # ou : bash scripts/deployer.sh --local
+bash scripts/deployer.sh     # dernière image publiée (presir197/minibanque-web:latest) ; ou : --local pour la construire
 bash scripts/acces.sh                                                   # http://localhost:8000 (autre port : bash scripts/acces.sh 8080)
 bash scripts/test-charge.sh 240                                         # autoscaling ; durée en secondes
 bash scripts/demo-resilience.sh                                         # suppression d'un pod web puis du pod MySQL
 bash scripts/mise-a-jour.sh --version 2.1 --local                       # mise à jour progressive sans coupure
-bash scripts/demo.sh --local                                            # scénario complet en 6 étapes (--etape N pour une seule)
+bash scripts/demo.sh                                                    # scénario complet en 6 étapes (--etape N pour une seule)
 ```
 
-`mise-a-jour.sh` et `demo.sh` n'existent qu'en bash : sous Windows, les lancer avec Git Bash (`bash scripts/demo.sh`). Le retour arrière se fait avec `kubectl rollout undo deployment/minibanque-web -n minibanque`.
+`mise-a-jour` et `demo` existent aussi en PowerShell (`.\scripts\mise-a-jour.ps1 -Version 2.1 -Local`, `.\scripts\demo.ps1 -Local`). Le retour arrière se fait avec `kubectl rollout undo deployment/minibanque-web -n minibanque`.
 
 Options de `deployer.sh` : `--docker-hub-user` (`-u`), `--version` (`-v`), `--local`, `--demo-courriel`, `--demo-mot-de-passe`, `--help`. On lance les scripts avec `bash scripts/...` : cela évite d'avoir à rendre les fichiers exécutables (sinon `chmod +x scripts/*.sh`).
 

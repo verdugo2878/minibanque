@@ -1,0 +1,8 @@
+﻿deployment.apps/minibanque-web image updated
+deployment "minibanque-web" successfully rolled out
+NAME                              READY   STATUS    RESTARTS   AGE
+minibanque-web-5f99f5d68b-m9tfd   1/1     Running   0          48s
+minibanque-web-5f99f5d68b-zpjpt   1/1     Running   0          59s
+Warning: resource deployments/minibanque-web was previously managed with 'kubectl apply'. Rolling back will not update the kubectl.kubernetes.io/last-applied-configuration annotation, which may cause unexpected behavior on future 'kubectl apply' operations. Consider using 'kubectl apply' with your previous configuration file instead.
+deployment.apps/minibanque-web rolled back
+deployment "minibanque-web" successfully rolled out

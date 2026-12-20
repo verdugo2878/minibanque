@@ -2,14 +2,15 @@
 # Déploie MiniBanque sur le cluster Kubernetes courant (Minikube par défaut) : namespace, Secret, MySQL, frontend, HPA, CronJob.
 # Équivalent Linux / macOS / Git Bash de deployer.ps1.
 #
-#   ./scripts/deployer.sh --docker-hub-user moncompte --version 2.0     # image publiée sur Docker Hub
-#   ./scripts/deployer.sh --local                                       # image construite sur place (Minikube)
+#   ./scripts/deployer.sh                                               # dernière image publiée : presir197/minibanque-web:latest
+#   ./scripts/deployer.sh --docker-hub-user moncompte --version 2.0     # autre compte ou autre version
+#   ./scripts/deployer.sh --local                                       # image construite sur place à partir du code (Minikube)
 #
 # Le Secret est créé une seule fois, avec des valeurs aléatoires (jamais écrites dans Git). Pour le refaire :
 #   kubectl delete secret minibanque-secret -n minibanque
 set -euo pipefail
 
-USER_HUB="minibanque"; VERSION="2.0"; LOCAL=0
+USER_HUB="presir197"; VERSION="latest"; LOCAL=0
 DEMO_COURRIEL="demo@minibanque.ca"; DEMO_MDP="Banque2026"
 
 usage() { sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
@@ -69,10 +70,19 @@ kubectl rollout status deployment/mysql -n minibanque --timeout=180s \
   || { echo "MySQL ne démarre pas (kubectl describe pod -n minibanque)." >&2; exit 1; }
 
 # Les manifestes portent IMAGE_A_REMPLACER : on le remplace à la volée.
+# Image téléchargée : "Always" va chercher la dernière version à chaque démarrage de copie. Image construite sur place : "IfNotPresent".
+avant="$(kubectl get deploy minibanque-web -n minibanque -o jsonpath='{.spec.template.spec.containers[0].image}' 2>/dev/null || true)"
+POLITIQUE="Always"
+if [ "$LOCAL" = 1 ]; then POLITIQUE="IfNotPresent"; fi
 for f in 20-web.yaml 40-cronjob.yaml; do
-  sed "s#IMAGE_A_REMPLACER#$IMAGE#g" "$RACINE/k8s/$f" | kubectl apply -f -
+  sed -e "s#IMAGE_A_REMPLACER#$IMAGE#g" -e "s#imagePullPolicy: IfNotPresent#imagePullPolicy: $POLITIQUE#" "$RACINE/k8s/$f" | kubectl apply -f -
 done
 kubectl apply -f "$RACINE/k8s/30-hpa.yaml"
+# Même nom d'image qu'avant (latest, ou image reconstruite) : sans cela, Kubernetes ne relancerait pas les copies.
+if [ -n "$avant" ] && [ "$avant" = "$IMAGE" ] && { [ "$LOCAL" = 1 ] || [ "$VERSION" = latest ]; }; then
+  echo "Image déjà en service sous le même nom : redémarrage progressif pour prendre la dernière version..."
+  kubectl rollout restart deployment/minibanque-web -n minibanque
+fi
 kubectl rollout status deployment/minibanque-web -n minibanque --timeout=180s \
   || { echo "Le frontend ne démarre pas (kubectl describe pod -n minibanque)." >&2; exit 1; }
 

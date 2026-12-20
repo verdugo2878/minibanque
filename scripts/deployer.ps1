@@ -2,15 +2,16 @@
  Déploie MiniBanque sur le cluster Kubernetes courant (Minikube par défaut) : namespace, Secret, MySQL, frontend, HPA, CronJob.
 
  Exemples :
-   .\scripts\deployer.ps1 -DockerHubUser moncompte -Version 2.0      # image publiée sur Docker Hub
-   .\scripts\deployer.ps1 -Local                                      # image construite sur place (Minikube)
+   .\scripts\deployer.ps1                                              # dernière image publiée : presir197/minibanque-web:latest
+   .\scripts\deployer.ps1 -DockerHubUser moncompte -Version 2.0        # autre compte ou autre version
+   .\scripts\deployer.ps1 -Local                                        # image construite sur place à partir du code (Minikube)
 
  Le Secret est créé une seule fois, avec des valeurs aléatoires (jamais écrites dans Git). Pour le refaire :
    kubectl delete secret minibanque-secret -n minibanque
 #>
 param(
-    [string]$DockerHubUser = "minibanque",
-    [string]$Version = "2.0",
+    [string]$DockerHubUser = "presir197",
+    [string]$Version = "latest",
     [switch]$Local,                 # construit l'image dans le Docker de Minikube au lieu de la télécharger
     [string]$DemoCourriel = "demo@minibanque.ca",
     [string]$DemoMotDePasse = "Banque2026"
@@ -55,10 +56,18 @@ kubectl rollout status deployment/mysql -n minibanque --timeout=180s
 if ($LASTEXITCODE -ne 0) { throw "MySQL ne démarre pas (kubectl describe pod -n minibanque)." }
 
 # Les manifestes portent IMAGE_A_REMPLACER : on le remplace à la volée.
+# Image téléchargée : "Always" va chercher la dernière version à chaque démarrage de copie. Image construite sur place : "IfNotPresent".
+$avant = kubectl get deploy minibanque-web -n minibanque -o "jsonpath={.spec.template.spec.containers[0].image}" 2>$null
+$politique = if ($Local) { "IfNotPresent" } else { "Always" }
 foreach ($f in "20-web.yaml", "40-cronjob.yaml") {
-    (Get-Content "$racine\k8s\$f" -Raw -Encoding UTF8) -replace "IMAGE_A_REMPLACER", $image | kubectl apply -f -
+    (Get-Content "$racine\k8s\$f" -Raw -Encoding UTF8) -replace "IMAGE_A_REMPLACER", $image -replace "imagePullPolicy: IfNotPresent", "imagePullPolicy: $politique" | kubectl apply -f -
 }
 kubectl apply -f "$racine\k8s\30-hpa.yaml"
+# Même nom d'image qu'avant (latest, ou image reconstruite) : sans cela, Kubernetes ne relancerait pas les copies.
+if ($avant -and ($avant -eq $image) -and ($Local -or $Version -eq "latest")) {
+    Write-Host "Image déjà en service sous le même nom : redémarrage progressif pour prendre la dernière version..."
+    kubectl rollout restart deployment/minibanque-web -n minibanque
+}
 kubectl rollout status deployment/minibanque-web -n minibanque --timeout=180s
 if ($LASTEXITCODE -ne 0) { throw "Le frontend ne démarre pas (kubectl describe pod -n minibanque)." }
 

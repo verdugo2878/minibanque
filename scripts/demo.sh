@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
 # Scénario de démonstration finale (section 6 du cahier des charges), pas à pas : une pause entre chaque étape.
 #
-#   ./scripts/demo.sh --local                       # construit l'image de mise à jour dans Minikube (étape 6)
-#   ./scripts/demo.sh --docker-hub-user moncompte   # image déjà publiée sur Docker Hub
+#   ./scripts/demo.sh                               # déploie la dernière image publiée (presir197/minibanque-web:latest)
+#   ./scripts/demo.sh --local                       # construit aussi l'image de départ à partir du code (Minikube)
+#   ./scripts/demo.sh --docker-hub-user moncompte   # image d'un autre compte Docker Hub
 #   ./scripts/demo.sh --etape 3                     # une seule étape
 # Options : --version-maj 2.1 (version de l'étape 6), --charge 180 (secondes de l'étape 5), --auto (sans pauses).
+# L'étape 6 construit toujours la nouvelle version dans Minikube : aucune publication préalable n'est nécessaire.
 set -uo pipefail
 
 RACINE="$(cd "$(dirname "$0")/.." && pwd)"
-USER_HUB="minibanque"; MAJ="2.1"; CHARGE=180; LOCAL=0; AUTO=0; ETAPE=0
-usage() { sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+USER_HUB="presir197"; MAJ="2.1"; CHARGE=180; LOCAL=0; AUTO=0; ETAPE=0
+usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 while [ $# -gt 0 ]; do
   case "$1" in
     -u|--docker-hub-user) USER_HUB="${2:?valeur manquante}"; shift 2 ;;
@@ -28,11 +30,11 @@ titre()    { echo; echo "================ ÉTAPE $1 : $2 ================"; echo
 etape()    { [ "$ETAPE" = 0 ] || [ "$ETAPE" = "$1" ]; }
 
 if etape 1; then
-  titre 1 "Portabilité : l'image tourne sur le poste d'un coéquipier" "Plus flexible (portabilité)"
-  echo "À faire sur un AUTRE poste, avec le dépôt cloné et un .env :"
-  echo "    docker pull $USER_HUB/minibanque-web:<version>"
+  titre 1 "Portabilité : l'image publiée tourne sur n'importe quel poste" "Plus flexible (portabilité)"
+  echo "Sur un autre poste, avec le dépôt cloné et un .env (copie de .env.example) :"
+  echo "    docker pull $USER_HUB/minibanque-web:latest"
   echo "    docker compose up"
-  echo "puis ouvrir http://localhost:8000 (Docker Hub doit être public)."
+  echo "puis ouvrir http://localhost:8000 (le dépôt Docker Hub est public)."
   attendre
 fi
 
@@ -69,7 +71,7 @@ fi
 
 if etape 6; then
   titre 6 "Mise à jour progressive vers $MAJ, puis retour arrière" "Plus maintenable"
-  args=(--version "$MAJ" --docker-hub-user "$USER_HUB"); [ "$LOCAL" = 1 ] && args+=(--local)
+  args=(--version "$MAJ" --docker-hub-user "$USER_HUB" --local)
   bash "$RACINE/scripts/mise-a-jour.sh" "${args[@]}"
   echo
   echo "Retour arrière (kubectl rollout undo) :"

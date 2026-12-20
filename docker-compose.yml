@@ -25,8 +25,10 @@ services:
     build:
       context: .
       args:
-        APP_VERSION: ${APP_VERSION:-1.0}
-    image: ${DOCKERHUB_USER:-minibanque}/minibanque-web:${APP_VERSION:-1.0}
+        APP_VERSION: ${APP_VERSION:-latest}
+    image: ${DOCKERHUB_USER:-presir197}/minibanque-web:${APP_VERSION:-latest}
+    # Récupère la dernière image publiée à chaque démarrage ; avec "docker compose up --build", l'image est construite à partir du code.
+    pull_policy: always
     restart: unless-stopped
     environment:
       DB_HOST: mysql
@@ -35,7 +37,7 @@ services:
       DB_USER: ${DB_USER:-minibanque}
       DB_PASSWORD: ${DB_PASSWORD:?Renseignez DB_PASSWORD dans .env}
       SECRET_KEY: ${SECRET_KEY:?Renseignez SECRET_KEY dans .env}
-      APP_VERSION: ${APP_VERSION:-1.0}
+      APP_VERSION: ${APP_VERSION:-latest}
       # Facultatif : client de démonstration créé au démarrage (comptes, carte, historique)
       DEMO_COURRIEL: ${DEMO_COURRIEL:-}
       DEMO_MOT_DE_PASSE: ${DEMO_MOT_DE_PASSE:-}

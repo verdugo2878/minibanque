@@ -7,7 +7,7 @@
 # Pour revenir en arrière : kubectl rollout undo deployment/minibanque-web -n minibanque
 set -uo pipefail
 
-USER_HUB="minibanque"; VERSION=""; LOCAL=0
+USER_HUB="presir197"; VERSION=""; LOCAL=0
 usage() { sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -39,7 +39,13 @@ kubectl wait --for=condition=Ready pod/sonde -n $NS --timeout=60s >/dev/null || 
 sleep 3
 
 echo "Mise à jour vers $IMAGE (maxUnavailable: 0, maxSurge: 1)..."
-kubectl set image deployment/minibanque-web web="$IMAGE" -n $NS
+if [ "$LOCAL" = 1 ]; then
+  # Image construite dans Minikube, absente de Docker Hub : elle ne doit pas être téléchargée (IfNotPresent), en une seule mise à jour.
+  kubectl patch deployment minibanque-web -n $NS -p \
+    "{\"spec\":{\"template\":{\"spec\":{\"containers\":[{\"name\":\"web\",\"image\":\"$IMAGE\",\"imagePullPolicy\":\"IfNotPresent\"}]}}}}"
+else
+  kubectl set image deployment/minibanque-web web="$IMAGE" -n $NS
+fi
 kubectl rollout status deployment/minibanque-web -n $NS --timeout=300s
 STATUT=$?
 sleep 3

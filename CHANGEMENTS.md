@@ -6,6 +6,9 @@ Corrections de tous les points relevés dans l'analyse de la version 2.0, plus l
 
 - **`k8s/20-web.yaml`** : `preStop` (pause de 8 s) et `terminationGracePeriodSeconds: 30`. Sans cela, un pod en cours d'arrêt recevait encore une requête pendant la mise à jour progressive (1 perdue sur 43 mesurées). Après correction : 0 perdue sur 55 (deux mises à jour), et 0 sur 48 avec 5 pods.
 - **`scripts/mise-a-jour.sh`** (nouveau) : mise à jour progressive avec une sonde qui mesure les requêtes perdues. **`scripts/demo.sh`** (nouveau) : scénario de démonstration en 6 étapes. **`scripts/demo-resilience.sh`** accepte `web`, `mysql` ou `tout`.
+- **`scripts/mise-a-jour.ps1`, `scripts/demo.ps1`** (nouveaux) : équivalents PowerShell ; `demo-resilience.ps1` accepte `-Quoi web|mysql|tout`. Testés sur Minikube.
+- **CI** : nouveau job « parcours » (application complète dans Docker Compose, parcours navigateur Playwright : Face ID, deux étapes, Interac…). Étapes rejouées en local avec une base neuve : réussi.
+- **`docs/rapport/`** (nouveau) : rapport final, plan de présentation avec liste de contrôle, graphique de l'autoscaling et sorties brutes des essais (`preuves/`).
 - **Cahier des charges** (version 2.1) : noms de scripts et de manifestes alignés sur le dépôt, arborescence complète (k8s/, .github/, README à la racine), versions d'image 2.0 / 2.1, critères F1 à F7, outil de charge réel, CI/CD retiré du « hors périmètre », CronJob et variables facultatives ajoutés.
 
 ## Corrigé dans l'application
@@ -53,6 +56,13 @@ Corrections de tous les points relevés dans l'analyse de la version 2.0, plus l
 - **Base de données** : 10 nouvelles tables (voir `db/init.sql`), créées aussi par l'application au démarrage. Les tables de la version 1 ne servent plus.
 - **Variables** : `ADMIN_IDENTIFIANT` et `ADMIN_MOT_DE_PASSE` sont retirées ; nouvelles variables facultatives `DEMO_COURRIEL`, `DEMO_MOT_DE_PASSE` (client de démonstration) et `BONUS_BIENVENUE`.
 - **Tests** : 48 vérifications de bout en bout dans Chrome (inscription, comptes, virements, Interac entre deux clients, factures, chèques, carte, recherche, Face ID, validation en deux étapes).
+
+## Image Docker Hub par défaut
+
+- Les scripts (`deployer`, `mise-a-jour`, `demo`) et `docker-compose.yml` utilisent par défaut `presir197/minibanque-web:latest` (avant : compte `minibanque` et version 2.0, qui n'existent pas sur Docker Hub).
+- Dans Kubernetes, une image téléchargée est démarrée avec `imagePullPolicy: Always` ; une image construite sur place (`-Local`) garde `IfNotPresent`. Relancer le déploiement sur la même image (`latest` ou reconstruite) redémarre les copies une par une, sans coupure.
+- Docker Compose : `docker compose up` télécharge la dernière image (`pull_policy: always`) ; `docker compose up --build` construit à partir du code.
+- L'étape 6 de la démonstration construit toujours la nouvelle version dans Minikube (`mise-a-jour -Local`, qui passe alors la politique à `IfNotPresent`) : aucune publication préalable n'est nécessaire.
 
 ## À faire pour les parties 2 et 3
 

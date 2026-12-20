@@ -1,0 +1,15 @@
+﻿NAME                              READY   STATUS    RESTARTS   AGE
+minibanque-web-6984ff58f5-5dqzn   1/1     Running   0          26m
+minibanque-web-6984ff58f5-mhlb9   1/1     Running   0          26m
+pod "minibanque-web-6984ff58f5-5dqzn" deleted from minibanque namespace
+NAME                              READY   STATUS        RESTARTS   AGE
+minibanque-web-6984ff58f5-42pzj   0/1     Running       0          3s
+minibanque-web-6984ff58f5-5dqzn   1/1     Terminating   0          26m
+minibanque-web-6984ff58f5-mhlb9   1/1     Running       0          26m
+1
+3
+pod "mysql-ccf548f85-k6v46" deleted from minibanque namespace
+Waiting for deployment "mysql" rollout to finish: 0 of 1 updated replicas are available...
+deployment "mysql" successfully rolled out
+1
+3
