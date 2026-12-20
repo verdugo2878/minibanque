@@ -3,7 +3,7 @@
 Banque en ligne à deux niveaux (frontend Flask + MySQL 8.0), conteneurisée avec Docker puis orchestrée avec Kubernetes.
 Projet 8CLD876 : Loic Ngue Tchana, Kuedjeu Madeo Guy Landry, Fernand Dief Tatchum.
 
-**Version 2.0** : application client inspirée des applications des grandes banques canadiennes (BMO, RBC) : inscription en ligne, comptes chèques et épargne, carte de crédit, virements, virements Interac, paiement de factures, dépôt mobile de chèque, recherche, Face ID. MiniBanque garde son propre nom et son propre logo : aucun élément d'une vraie banque n'est copié.
+**Version 2.1** : application client inspirée des applications des grandes banques canadiennes (BMO, RBC) : inscription en ligne, comptes chèques et épargne, carte de crédit, virements, virements Interac, paiement de factures, dépôt mobile de chèque, recherche, Face ID. La version 2.1 ajoute la vérification du courriel, la protection contre la double exécution d'une opération, des plafonds et le calcul réel des intérêts (voir `CHANGEMENTS.md`). MiniBanque garde son propre nom et son propre logo : aucun élément d'une vraie banque n'est copié.
 
 ## Organisation du dépôt
 
@@ -189,12 +189,12 @@ PORT=18000 bash scripts/ci/smoke-k8s.sh minibanque/minibanque-web:2.0     # sur 
 ### Limites
 
 - Le CI calcule ses secrets de test au hasard : aucun vrai secret n'est nécessaire pour les tests.
-- Les workflows ont été vérifiés par `actionlint`, `shellcheck` et `kubeconform`, et le script de contrôle a été exécuté sur Minikube. **Ils n'ont pas encore tourné sur GitHub** : la première exécution peut demander un ajustement.
+- Les workflows ont été vérifiés par `actionlint`, `shellcheck` et `kubeconform`, et le script de contrôle a été exécuté sur Minikube. Ils tournent maintenant sur GitHub : les résultats sont visibles dans l'onglet Actions du dépôt.
 - Dependabot (`.github/dependabot.yml`) propose chaque mois une pull request groupée pour les dépendances Python et une pour les actions, et une pour l'image de base. Chacune lance le CI : ne les fusionner que si le CI passe, et lire les changements de version majeure (ex. `webauthn` 2 → 3, `cryptography`) avant de fusionner.
 
 ## Rapport et preuves
 
-`docs/rapport/Rapport_MiniBanque.docx` (rapport final au format Word), `docs/rapport/plan-presentation.md` (plan de la présentation) et `docs/rapport/MiniBanque_presentation_modele.pptx` (diaporama de 18 diapositives), `docs/rapport/captures/` (graphique de l'autoscaling, captures de l'application) et `docs/rapport/preuves/` (sorties brutes des essais sur Minikube, dont `charge.csv`).
+`docs/rapport/Rapport_MiniBanque.docx` (rapport final au format Word), `docs/rapport/plan-presentation.md` (plan de la présentation) et `docs/rapport/MiniBanque_presentation.pptx` (diaporama de 22 diapositives), `docs/rapport/captures/` (graphique de l'autoscaling, captures de l'application) et `docs/rapport/preuves/` (sorties brutes des essais sur Minikube, dont `charge.csv`).
 
 ## Essayer l'application et rejouer la démonstration complète
 

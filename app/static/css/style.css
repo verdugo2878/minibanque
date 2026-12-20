@@ -461,7 +461,7 @@ button[aria-busy="true"] { cursor: progress; }
 .onglets { display: none; }
 
 /* ---------- Tablette ---------- */
-@media (max-width: 1360px) {
+@media (max-width: 1680px) {
   .entete-ligne { gap: var(--e5); }
   .profil-nom { display: none; }
   .recherche-entete input { width: 120px; }
