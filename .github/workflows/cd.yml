@@ -77,7 +77,7 @@ jobs:
     environment: production                 # permet d'exiger une approbation manuelle (Settings > Environments)
     timeout-minutes: 15
     steps:
-      - uses: azure/setup-kubectl@v4
+      - uses: azure/setup-kubectl@v5
       - name: Accès au cluster
         run: |
           mkdir -p ~/.kube
