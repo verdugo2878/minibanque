@@ -274,6 +274,27 @@ def test_mots_de_passe_trop_courants_refuses(ctx):
     auth.valider_mot_de_passe("Tester2026!", "jean@exemple.ca")
 
 
+def test_code_d_application_totp_valide_et_non_rejouable(ctx):
+    """Le code à 6 chiffres de l'application d'authentification est accepté une seule fois ; un mauvais code est refusé.
+    Ce test protège contre un changement d'interface de pyotp lors d'une mise à jour de la bibliothèque."""
+    import time
+
+    import pyotp
+
+    import auth
+    secret = pyotp.random_base32()
+    code = pyotp.TOTP(secret).now()
+    pas = auth._pas_totp_valide(secret, code, 0)
+    assert pas is not None                                   # code courant accepté
+    assert auth._pas_totp_valide(secret, code, pas) is None  # le même code ne passe pas deux fois
+    assert auth._pas_totp_valide(secret, " " + code[:3] + " " + code[3:], 0) is not None   # espaces tolérés
+    mauvais = f"{(int(code) + 1) % 1000000:06d}"
+    assert auth._pas_totp_valide(secret, mauvais, 0) is None
+    assert auth._pas_totp_valide(secret, "12345", 0) is None
+    precedent = pyotp.TOTP(secret).at(int(time.time()) - 30)  # code de la période précédente : tolérance d'un pas
+    assert auth._pas_totp_valide(secret, precedent, 0) is not None
+
+
 def test_plafond_de_cheques_sur_24_heures(ctx):
     import banque
     from db import ErreurMetier

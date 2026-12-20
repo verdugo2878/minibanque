@@ -438,7 +438,7 @@ def _pas_totp_valide(secret, code, dernier_pas):
     maintenant = int(time.time())
     pas_actuel = maintenant // totp.interval
     for decalage in (-1, 0, 1):
-        if hmac.compare_digest(totp.at(maintenant, decalage), code):
+        if hmac.compare_digest(totp.at(maintenant, counter_offset=decalage), code):
             pas = pas_actuel + decalage
             return pas if pas > dernier_pas else None
     return None
