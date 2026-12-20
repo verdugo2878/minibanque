@@ -160,7 +160,7 @@ kubectl rollout restart deployment/minibanque-web -n minibanque   # si les pods 
 
 | Workflow | Quand | Ce qu'il fait |
 |---|---|---|
-| `.github/workflows/ci.yml` | pull request, push sur une branche autre que `main`, et appelé par le CD | **tests** (pytest sur un MySQL 8), **manifestes** (kubeconform, shellcheck sur les scripts bash, aucun secret en clair dans `k8s/`), **image** (construction Docker sans publication), **k8s-smoke** (déploiement complet dans un cluster `kind` éphémère, puis test de `/health`, `/ready`, `/connexion`) |
+| `.github/workflows/ci.yml` | pull request, lancement manuel, et appelé par le CD (sur `main`) | **tests** (pytest sur un MySQL 8), **manifestes** (kubeconform, shellcheck sur les scripts bash, aucun secret en clair dans `k8s/`), **image** (construction Docker sans publication), **k8s-smoke** (déploiement complet dans un cluster `kind` éphémère, puis test de `/health`, `/ready`, `/connexion`) |
 | `.github/workflows/cd.yml` | push sur `main`, étiquette `vX.Y.Z`, ou lancement manuel | exécute le CI, puis **publie l'image** sur Docker Hub ; en option, **met à jour le cluster** |
 
 Étiquettes d'image : `main` donne `latest` et `sha-<commit>` ; l'étiquette Git `v2.1.0` donne aussi `2.1.0` et `2.1`.
@@ -188,7 +188,7 @@ PORT=18000 bash scripts/ci/smoke-k8s.sh minibanque/minibanque-web:2.0     # sur 
 
 - Le CI calcule ses secrets de test au hasard : aucun vrai secret n'est nécessaire pour les tests.
 - Les workflows ont été vérifiés par `actionlint`, `shellcheck` et `kubeconform`, et le script de contrôle a été exécuté sur Minikube. **Ils n'ont pas encore tourné sur GitHub** : la première exécution peut demander un ajustement.
-- Dependabot (`.github/dependabot.yml`) propose chaque semaine des mises à jour des dépendances Python, de l'image de base et des actions.
+- Dependabot (`.github/dependabot.yml`) propose chaque mois une pull request groupée pour les dépendances Python et une pour les actions, et une pour l'image de base. Chacune lance le CI : ne les fusionner que si le CI passe, et lire les changements de version majeure (ex. `webauthn` 2 → 3, `cryptography`) avant de fusionner.
 
 ## Contrat avec les parties 2 et 3
 

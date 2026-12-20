@@ -1,4 +1,4 @@
-# Intégration continue : à chaque push sur une branche et à chaque pull request (sur main, via cd.yml).
+# Intégration continue : à chaque pull request (sur main, via cd.yml) et à la demande.
 #  1. tests    : pytest sur un vrai MySQL 8 (concurrence, intérêts, sécurité...)
 #  2. manifestes : validation des fichiers k8s/ et des scripts bash (shellcheck)
 #  3. image    : construction de l'image Docker (sans la publier)
@@ -7,10 +7,9 @@
 name: CI
 
 on:
-  push:
-    branches-ignore: [main]      # sur main, c'est cd.yml qui appelle ce workflow (évite de l'exécuter deux fois)
-  pull_request:
-  workflow_call:
+  pull_request:                  # une seule exécution par pull request (pas de déclenchement en plus sur le push de la branche)
+  workflow_call:                 # sur main, c'est cd.yml qui appelle ce workflow
+  workflow_dispatch:             # lancement manuel, pour essayer une branche sans pull request
 
 permissions:
   contents: read

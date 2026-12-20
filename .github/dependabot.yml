@@ -1,11 +1,20 @@
+# Mises à jour automatiques : une seule pull request groupée par type de dépendance (et non une par paquet),
+# au plus 2 ouvertes à la fois par type, une fois par mois. Chaque pull request lance le CI : ne fusionner que si il passe.
 version: 2
 updates:
   - package-ecosystem: pip
     directory: /app
-    schedule: { interval: weekly }
+    schedule: { interval: monthly }
+    open-pull-requests-limit: 2
+    groups:
+      dependances-python: { patterns: ["*"] }
   - package-ecosystem: docker
     directory: /
-    schedule: { interval: weekly }
+    schedule: { interval: monthly }
+    open-pull-requests-limit: 1
   - package-ecosystem: github-actions
     directory: /
-    schedule: { interval: weekly }
+    schedule: { interval: monthly }
+    open-pull-requests-limit: 1
+    groups:
+      actions-github: { patterns: ["*"] }
