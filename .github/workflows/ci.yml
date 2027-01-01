@@ -105,14 +105,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Configuration de test (valeurs jetables, jamais de vrais secrets)
         run: |
           cp .env.example .env
           sed -i "s/^DB_PASSWORD=.*/DB_PASSWORD=$(openssl rand -hex 12)/; s/^MYSQL_ROOT_PASSWORD=.*/MYSQL_ROOT_PASSWORD=$(openssl rand -hex 12)/; s/^SECRET_KEY=.*/SECRET_KEY=$(openssl rand -hex 32)/" .env
       - name: Démarrer l'application (Docker Compose)
         run: docker compose up -d --build --wait --wait-timeout 180
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Installer Playwright et Chromium
