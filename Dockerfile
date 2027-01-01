@@ -1,6 +1,6 @@
 # MiniBanque : image du frontend web (niveau 1).
 # Construction : docker build -t <compte-dockerhub>/minibanque-web:1.0 .
-FROM python:3.12-slim
+FROM python:3.15-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
